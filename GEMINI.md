@@ -2,6 +2,8 @@
 
 This project, named **IMP**, is a Go-based service designed to collect basketball match statistics from various external providers and persist them in a PostgreSQL database.
 
+See [Argus architecture decisions](docs/adr) for data access, NBA providers, team names and player identity. [ADR-0001](docs/adr/0001-argus-api-data-access.md) describes a planned change. The API still reads the tables directly. Check the shared IMP vault before changing the database or webhook contract and update the corresponding contract there.
+
 ## Project Overview
 
 *   **Purpose:** Collects games, team stats, and player stats from providers like `ESPN_NBA`, `API_NBA`, `API_BASKETBALL`, `INFOBASKET`, and `SPORTOTEKA`.
