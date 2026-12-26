@@ -82,6 +82,10 @@ The project uses a `Makefile` for common tasks:
     *   A manual `teams.alias` edit must be one transaction together with `UPDATE games.title` for that team's games (the title is part of the game key). Do it between polls of that team's tournaments and check afterwards that no game was saved twice under the old title.
     *   A wrong team-to-provider-id link is reset with a delete from `team_external_ids`; teams reached by two ids within one `scope` are found with a grouping query. Both queries are listed in `AGENTS.md`.
 
+### Player review
+
+The `app/cmd/players` CLI reads only database settings. It validates IDs before connecting. The `PlayerReviewRepo` port handles distinct pairs, verified links and merges. A merge previews a read-only snapshot by default. With `--apply`, lock both players and their direct neighbors in ascending ID order, then recheck the full plan. Restart the transaction if a new neighbor needs a lock. Reject a direct distinct mark, overlapping stats for one game and team, loss of a known date or missing date confirmations. Move stats, links and marks before deleting the source player in the same transaction. No webhook is emitted.
+
 ## Directory Structure Highlights
 
 *   `app/cmd/`: Entry points for the application.

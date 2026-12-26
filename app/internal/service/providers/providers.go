@@ -12,7 +12,6 @@ import (
 	"IMP/app/internal/ports"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -78,12 +77,12 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 		if params == nil {
 			return nil, errors.New("params must be set")
 		}
-		leadHost, ok := (*params)["leadHost"].(string)
-		if !ok || !dnsLabel.MatchString(leadHost) {
+		host, _ := (*params)["leadHost"].(string)
+		leadHost, ok := players.InfobasketHost(host)
+		if !ok {
 			return nil, errors.New("leadHost must be set")
 		}
 
-		leadHost = strings.ToLower(leadHost)
 		return stats_provider.NewInfobasketStatsProviderAdapter(
 			infobasket.NewInfobasketClient(leadHost, cfg.InfobasketRateLimit),
 			intExternalId,
@@ -111,5 +110,3 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 
 	return nil, errors.New("unknown provider: " + providerName)
 }
-
-var dnsLabel = regexp.MustCompile("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")

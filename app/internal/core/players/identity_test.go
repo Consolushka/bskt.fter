@@ -80,3 +80,18 @@ func TestValidateExternalID_UnknownScope(t *testing.T) {
 		}
 	}
 }
+
+// TestLinkScope проверяет единый формат поддомена и обязательность номера для ручной привязки.
+func TestLinkScope(t *testing.T) {
+	scope, err := LinkScope("INFOBASKET:ReG-1", "123")
+	require.NoError(t, err)
+	assert.Equal(t, "INFOBASKET:reg-1", scope)
+	for _, host := range []string{"-reg", "reg-", "reg.test", "K", "user@host"} {
+		_, err = LinkScope("INFOBASKET:"+host, "1")
+		require.Error(t, err, host)
+	}
+	for _, id := range []string{"", "0", "00"} {
+		_, err = LinkScope("ESPN_NBA", id)
+		require.Error(t, err)
+	}
+}

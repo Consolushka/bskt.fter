@@ -2,6 +2,7 @@ package players
 
 import (
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,29 @@ func CalendarDay(t time.Time) time.Time {
 // IsKnownBirthDate сообщает, указана ли дата рождения. День 0001-01-01 означает отсутствие даты.
 func IsKnownBirthDate(t time.Time) bool {
 	return !CalendarDay(t).IsZero()
+}
+
+// InfobasketHost проверяет поддомен до приведения к нижнему регистру.
+func InfobasketHost(host string) (string, bool) {
+	if !dnsLabel.MatchString(host) {
+		return "", false
+	}
+	return strings.ToLower(host), true
+}
+
+// LinkScope проверяет обязательный внешний номер и возвращает источник в том же виде, что при импорте.
+func LinkScope(scope, id string) (string, error) {
+	if host, ok := strings.CutPrefix(scope, "INFOBASKET:"); ok {
+		label, valid := InfobasketHost(host)
+		if !valid {
+			return "", errors.New("неверный поддомен Infobasket")
+		}
+		scope = "INFOBASKET:" + label
+	}
+	if ok, err := ValidateExternalID(scope, id); err != nil || !ok {
+		return "", errors.New("неверный источник или номер игрока")
+	}
+	return scope, nil
 }
 
 // ValidateExternalID проверяет запись ID для указанного источника. Поддомен Infobasket передаётся уже проверенным.
@@ -41,6 +65,8 @@ func ValidateExternalID(scope, id string) (present bool, err error) {
 	}
 	return true, nil
 }
+
+var dnsLabel = regexp.MustCompile("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 func validateESPNExternalID(id string) (bool, error) {
 	present := false
