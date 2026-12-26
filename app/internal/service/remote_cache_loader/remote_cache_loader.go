@@ -8,42 +8,29 @@ import (
 	"fmt"
 	"os"
 	"time"
-
-	compositelogger "github.com/Consolushka/golang.composite_logger/pkg"
 )
 
 // LoadLocalFile читает файл кеша и при необходимости пытается обновить его из удалённого источника.
 func LoadLocalFile[T any](resource ports.CachedRemoteResource) (T, error) {
-	if isNeedToBeDownload(localCacheStorageDir+resource.LocalFileName(), resource.GetLifeTime()) {
-		compositelogger.Info("Need to download resource from remote", map[string]interface{}{
-			"resource": resource.LocalFileName(),
-		})
-		err := saveToLocalCacheStorage(resource)
-		if err != nil {
-			compositelogger.Error("Could not save resource to local cache", map[string]interface{}{
-				"resource": resource.LocalFileName(),
-				"error":    err,
-			})
-		} else {
-			compositelogger.Info("Resource was successfully downloaded", map[string]interface{}{
-				"resource": resource.LocalFileName(),
-			})
+	if isNeedToBeDownload(localCacheStorageDir+resource.LocalFileName(), resource.GetLifeTime(), time.Now()) {
+		if err := saveToLocalCacheStorage(resource); err != nil {
+			var zero T
+			return zero, err
 		}
 	}
-
 	return getFromLocalStorage[T](localCacheStorageDir + resource.LocalFileName())
 }
 
 const localCacheStorageDir = "tmp/cache/"
 
-func isNeedToBeDownload(filePath string, exp time.Duration) bool {
+func isNeedToBeDownload(filePath string, exp time.Duration, now time.Time) bool {
 	fileInfo, err := os.Stat(filePath)
 
 	if err != nil {
 		return true
 	}
 
-	return time.Now().After(fileInfo.ModTime().Add(exp))
+	return !now.Before(fileInfo.ModTime().Add(exp))
 }
 
 func saveToLocalCacheStorage(resource ports.CachedRemoteResource) error {

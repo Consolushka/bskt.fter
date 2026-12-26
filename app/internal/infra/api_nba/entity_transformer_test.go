@@ -1,6 +1,8 @@
 package api_nba
 
 import (
+	"IMP/app/internal/infra/calendar"
+
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
@@ -18,7 +20,7 @@ func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
 		Id:     12345,
 		Season: 2023,
 		Date: GameDateEntity{
-			Start: time.Date(2023, 12, 25, 20, 0, 0, 0, time.UTC),
+			Start: calendar.GameTime(time.Date(2023, 12, 25, 20, 0, 0, 0, time.UTC)),
 		},
 		Teams: GameTeamsEntity{
 			Home: TeamEntity{
@@ -99,11 +101,16 @@ func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {
 		},
 	}
 
-	gameEntity := &games.GameStatEntity{
+	for i := range response.Response {
+		response.Response[i].Game.Id = 7
+	}
+	gameEntity := &games.GameStatEntity{ExternalGameId: "7",
 		HomeTeamStat: teams.TeamStatEntity{},
 		AwayTeamStat: teams.TeamStatEntity{},
 	}
 
+	gameEntity.HomeTeamStat.GameTeamStatModel.Score = 27
+	gameEntity.AwayTeamStat.GameTeamStatModel.Score = 32
 	err := transformer.MapPlayerStatistics(response, 1, 2, gameEntity)
 
 	require.NoError(t, err)

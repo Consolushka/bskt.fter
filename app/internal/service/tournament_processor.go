@@ -6,18 +6,22 @@ import (
 	"IMP/app/internal/core/teams"
 	"IMP/app/internal/core/tournaments"
 	"IMP/app/internal/ports"
+	"IMP/app/internal/service/providers"
+	"errors"
 	"fmt"
-	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	composite_logger "github.com/Consolushka/golang.composite_logger/pkg"
 )
 
+// TournamentProcessorInterface запускает импорт игр за один период.
 type TournamentProcessorInterface interface {
 	ProcessByPeriod(from, to time.Time) (int, error)
 }
 
+// TournamentProcessor обрабатывает один турнир.
 type TournamentProcessor struct {
 	tournament         tournaments.TournamentModel
 	statsProvider      ports.StatsProvider
@@ -29,6 +33,7 @@ type TournamentProcessor struct {
 	teamIdScope        string
 }
 
+// NewTournamentProcessor связывает источник статистики, хранилище и уведомления.
 func NewTournamentProcessor(statsProvider ports.StatsProvider, serviceInterface PersistenceServiceInterface, playersRepo ports.PlayersRepo, teamsRepo ports.TeamsRepo, gamesRepo ports.GamesRepo, aggregator ports.Aggregator, tournament tournaments.TournamentModel) *TournamentProcessor {
 	// Обычно id команд уникальны в пределах провайдера; провайдер с несколькими базами сообщает свою сам.
 	teamIdScope := tournament.Provider.ProviderName
@@ -48,70 +53,64 @@ func NewTournamentProcessor(statsProvider ports.StatsProvider, serviceInterface 
 	}
 }
 
+// ProcessByPeriod возвращает число новых игр, включая записанные до ошибки чтения.
 func (t TournamentProcessor) ProcessByPeriod(from, to time.Time) (int, error) {
 	gameEntities, err := t.statsProvider.GetGamesStatsByPeriod(from, to)
 	if err != nil {
-		return 0, fmt.Errorf("GetGamesStatsByPeriod with %v, %v from %s returned error: %w", from, to, reflect.TypeOf(t.statsProvider), err)
+		return 0, fmt.Errorf("read calendar: %w", err)
 	}
 	savedGames := make([]string, 0, len(gameEntities))
 	outOfPeriodReported := false
-
-	if len(gameEntities) > 0 {
-		composite_logger.Info("Start processing tournament games", map[string]interface{}{
-			"tournamentId": t.tournament.Id,
-		})
-	}
-
 	for _, gameEntity := range gameEntities {
 		gameEntity.GameModel.TournamentId = t.tournament.Id
-
-		// Команды ищем до проверки существования игры: название игры — часть её ключа
-		// и собирается из алиасов команд, лежащих в базе.
-		home, err := t.resolveTeam(gameEntity.HomeTeamExternalId, gameEntity.HomeTeamStat.TeamModel)
-		if err != nil {
-			return 0, err
+		warn := func(reason string, known bool) {
+			warnSkippedGame(t.tournament, from, to, t.teamIdScope, gameEntity, reason, known, nil)
 		}
-		away, err := t.resolveTeam(gameEntity.AwayTeamExternalId, gameEntity.AwayTeamStat.TeamModel)
-		if err != nil {
-			return 0, err
-		}
-		gameEntity.AssignTeams(home, away)
-
-		isExists, err := t.gamesRepo.Exists(gameEntity.GameModel)
-		if err != nil {
-			composite_logger.Error("Failed to check whether game exists", map[string]interface{}{
-				"tournamentId": gameEntity.GameModel.TournamentId,
-				"title":        gameEntity.GameModel.Title,
-				"scheduledAt":  gameEntity.GameModel.ScheduledAt,
-				"error":        err,
-			})
-			return 0, fmt.Errorf("exists with %v from %s returned error: %w", gameEntity.GameModel, reflect.TypeOf(t.gamesRepo), err)
-		}
-		if isExists {
-			composite_logger.Info("Game already exists. Skip game processing", map[string]interface{}{
-				"gameModel": gameEntity.GameModel,
-			})
+		if invalid := validateGame(gameEntity, t.teamIdScope); invalid != nil {
+			warn(invalid.Error(), false)
 			continue
 		}
-
-		gameEntity, err = t.statsProvider.EnrichGameStats(gameEntity)
-		if err != nil {
-			composite_logger.Warn("Couldn't enrich game stats", map[string]interface{}{
-				"gameModel": gameEntity.GameModel,
-				"error":     err,
-			})
+		ready, lookupErr := t.prepareGame(&gameEntity)
+		if errors.Is(lookupErr, errMissingTeamName) {
+			warn(lookupErr.Error(), false)
 			continue
 		}
-
-		// DISCOVERY & INGESTION for players
-		t.discoverAndIngestPlayers(&gameEntity)
-
-		err = t.persistenceService.SaveGame(gameEntity)
-		if err != nil {
-			composite_logger.Error("t.persistenceService.SaveGame returned error", map[string]interface{}{
-				"error":      err,
-				"gameEntity": gameEntity,
-			})
+		if lookupErr != nil {
+			return len(savedGames), lookupErr
+		}
+		if !ready {
+			identity, readErr := t.gamesRepo.GetIdentity(gameEntity.GameModel)
+			if readErr != nil {
+				return len(savedGames), fmt.Errorf("read saved game: %w", readErr)
+			}
+			if conflict := identity.Check(gameEntity, t.teamIdScope); conflict != nil {
+				warn(conflict.Error(), false)
+			}
+			continue
+		}
+		enriched, enrichErr := t.statsProvider.EnrichGameStats(gameEntity)
+		if enrichErr != nil {
+			var detail games.ProtocolError
+			if errors.As(enrichErr, &detail) {
+				warn("enrich game: "+detail.Error(), false)
+			} else {
+				warn("failed to enrich game", false)
+			}
+			continue
+		}
+		gameEntity = enriched
+		if bioErr := t.discoverAndIngestPlayers(&gameEntity); bioErr != nil {
+			warn(bioErr.Error(), true)
+			continue
+		}
+		created, saveErr := t.persistenceService.SaveGame(gameEntity, t.teamIdScope)
+		if saveErr != nil {
+			var conflict *AmbiguousPlayerError
+			errors.As(saveErr, &conflict)
+			warnSkippedGame(t.tournament, from, to, t.teamIdScope, gameEntity, saveErr.Error(), true, conflict)
+			continue
+		}
+		if !created {
 			continue
 		}
 
@@ -152,6 +151,38 @@ func (t TournamentProcessor) ProcessByPeriod(from, to time.Time) (int, error) {
 	return len(savedGames), nil
 }
 
+var _ TournamentProcessorInterface = (*TournamentProcessor)(nil)
+
+var errMissingTeamName = errors.New("unknown team without a name")
+
+func (t TournamentProcessor) prepareGame(game *games.GameStatEntity) (bool, error) {
+	ids := [2]int{game.HomeTeamExternalId, game.AwayTeamExternalId}
+	input := [2]teams.TeamModel{game.HomeTeamStat.TeamModel, game.AwayTeamStat.TeamModel}
+	var resolved [2]teams.TeamModel
+	// Пока хотя бы одна сторона без названия неизвестна, нельзя создавать и вторую.
+	for _, unnamed := range []bool{true, false} {
+		for i, candidate := range input {
+			if (strings.TrimSpace(candidate.Name) == "") != unnamed {
+				continue
+			}
+			team, err := t.resolveTeam(ids[i], candidate)
+			if err != nil {
+				if errors.Is(err, errMissingTeamName) {
+					return false, errMissingTeamName
+				}
+				return false, err
+			}
+			resolved[i] = team
+		}
+	}
+	game.AssignTeams(resolved[0], resolved[1])
+	exists, err := t.gamesRepo.Exists(game.GameModel)
+	if err != nil {
+		return false, fmt.Errorf("check game %s: %w", game.ExternalGameId, err)
+	}
+	return !exists, nil
+}
+
 // resolveTeam находит команду в базе: сначала по id провайдера, затем по имени.
 // Найденную по имени команду связывает с id, чтобы следующее переименование у провайдера её не раздвоило.
 func (t TournamentProcessor) resolveTeam(externalId int, candidate teams.TeamModel) (teams.TeamModel, error) {
@@ -174,6 +205,9 @@ func (t TournamentProcessor) lookupTeam(externalId int, candidate teams.TeamMode
 		}
 	}
 
+	if strings.TrimSpace(candidate.Name) == "" {
+		return teams.TeamModel{}, errMissingTeamName
+	}
 	team, created, err := t.teamsRepo.FirstOrCreate(candidate)
 	if err != nil {
 		return teams.TeamModel{}, fmt.Errorf("FirstOrCreate returned error: %w", err)
@@ -219,48 +253,100 @@ func (t TournamentProcessor) lookupTeam(externalId int, candidate teams.TeamMode
 	return linked, nil
 }
 
-func (t TournamentProcessor) discoverAndIngestPlayers(gameEntity *games.GameStatEntity) {
-	homePlayers := gameEntity.HomeTeamStat.PlayerStats
-	awayPlayers := gameEntity.AwayTeamStat.PlayerStats
-
-	for i := range homePlayers {
-		t.ensurePlayerBio(&homePlayers[i])
-	}
-
-	for i := range awayPlayers {
-		t.ensurePlayerBio(&awayPlayers[i])
-	}
-}
-
-func (t TournamentProcessor) ensurePlayerBio(playerStat *players.PlayerStatisticEntity) {
-	// DISCOVERY: Check if player exists in our DB
-	playersByFullName, err := t.playersRepo.ListByFullName(playerStat.PlayerModel.FullName)
+func (t TournamentProcessor) discoverAndIngestPlayers(game *games.GameStatEntity) error {
+	ids, err := rosterIDs(*game, t.teamIdScope)
 	if err != nil {
-		composite_logger.Error("Failed to search players by full name", map[string]interface{}{
-			"playerFullName": playerStat.PlayerModel.FullName,
-			"error":          err,
-		})
-		return
+		return err
 	}
-
-	// If player exists, we already have their bio (likely)
-	if len(playersByFullName) == 1 {
-		return
-	}
-
-	// INGESTION: If player is unknown or missing critical data, fetch from provider
-	if playerStat.PlayerModel.FullName == "" || time.Time.IsZero(playerStat.PlayerModel.BirthDate) {
-		playerBio, err := t.statsProvider.GetPlayerBio(playerStat.PlayerExternalId)
+	var links map[string]players.PlayerModel
+	if len(ids) > 0 {
+		links, err = t.playersRepo.ListByExternalIds(t.teamIdScope, ids)
 		if err != nil {
-			composite_logger.Warn("error while fetching player bio", map[string]interface{}{
-				"playerId": playerStat.PlayerExternalId,
-				"err":      err,
-			})
-		} else {
-			playerStat.PlayerModel.FullName = playerBio.FullName
-			playerStat.PlayerModel.BirthDate = playerBio.BirthDate
+			return errors.New("failed to read player links")
 		}
 	}
+	for _, side := range []teams.TeamStatEntity{game.HomeTeamStat, game.AwayTeamStat} {
+		for i := range side.PlayerStats {
+			row := &side.PlayerStats[i]
+			if _, linked := links[row.PlayerExternalId]; linked {
+				continue
+			}
+			if bioErr := t.ensurePlayerBio(row); bioErr != nil {
+				return bioErr
+			}
+		}
+	}
+	return nil
+}
+
+func (t TournamentProcessor) ensurePlayerBio(row *players.PlayerStatisticEntity) error {
+	id := row.PlayerExternalId
+	player := &row.PlayerModel
+	player.FullName = strings.TrimSpace(player.FullName)
+	present, _ := players.ValidateExternalID(t.teamIdScope, id)
+	if present && providers.NeedsBio(t.tournament.Provider.ProviderName, *player) {
+		bio, err := t.statsProvider.GetPlayerBio(id)
+		if err != nil {
+			return fmt.Errorf("failed to load biography for player %s", id)
+		}
+		if name := strings.TrimSpace(bio.FullName); name != "" {
+			player.FullName = name
+		}
+		if players.IsKnownBirthDate(bio.BirthDate) {
+			if players.IsKnownBirthDate(player.BirthDate) && !players.CalendarDay(bio.BirthDate).Equal(players.CalendarDay(player.BirthDate)) {
+				return fmt.Errorf("conflicting birth dates for player %s", id)
+			}
+			player.BirthDate = bio.BirthDate
+		}
+	}
+	if player.FullName == "" || !present && !players.IsKnownBirthDate(player.BirthDate) {
+		return fmt.Errorf("insufficient data for player %s", id)
+	}
+	return nil
+}
+
+func warnSkippedGame(tournament tournaments.TournamentModel, from, to time.Time, scope string, game games.GameStatEntity, reason string, known bool, conflict *AmbiguousPlayerError) {
+	fields := map[string]any{
+		"reason": reason, "scope": scope, "tournamentId": tournament.Id, "tournamentName": tournament.Name, "league": tournament.League.Name,
+		"externalGameId": game.ExternalGameId, "scheduledAt": game.GameModel.ScheduledAt, "title": game.GameModel.Title,
+		"homeTeam": game.HomeTeamStat.TeamModel.Name, "awayTeam": game.AwayTeamStat.TeamModel.Name,
+		"homeTeamId": game.HomeTeamStat.TeamModel.Id, "awayTeamId": game.AwayTeamStat.TeamModel.Id,
+		"homeTeamExternalId": game.HomeTeamExternalId, "awayTeamExternalId": game.AwayTeamExternalId,
+		"homePlayers": "unknown", "awayPlayers": "unknown",
+	}
+	for key, value := range fields {
+		switch value {
+		case "", uint(0), 0, time.Time{}:
+			delete(fields, key)
+		}
+	}
+	if tournament.Provider.ExternalId != nil {
+		fields["competitionId"] = *tournament.Provider.ExternalId
+	}
+	if known || game.HomeTeamStat.PlayerStats != nil {
+		fields["homePlayers"] = len(game.HomeTeamStat.PlayerStats)
+	}
+	if known || game.AwayTeamStat.PlayerStats != nil {
+		fields["awayPlayers"] = len(game.AwayTeamStat.PlayerStats)
+	}
+	date := game.RetryDateUTC
+	if date.IsZero() {
+		date = game.GameModel.ScheduledAt
+	}
+	if date.IsZero() {
+		fields["fromUTC"] = from.UTC()
+		fields["toUTC"] = to.UTC()
+	} else {
+		fields["retryDateUTC"] = date.UTC().Format(time.DateOnly)
+	}
+	message := "Game skipped"
+	if conflict != nil {
+		message = "Game deferred: ambiguous player"
+		fields["playerIds"] = conflict.PlayerIDs
+		fields["externalPlayerIds"] = conflict.ExternalIDs
+		fields["reason"] = conflict.Reason
+	}
+	composite_logger.Warn(message, fields)
 }
 
 func formatSavedGameLog(gameEntity games.GameStatEntity) string {

@@ -54,9 +54,13 @@ The project uses a `Makefile` for common tasks:
 *   **Pure Transformers:** Transformers in `app/internal/infra/<provider>` MUST be pure functions. They only map data and NEVER make network calls.
     *   **Data Normalization:** All percentage-based statistics (e.g., Field Goals Percentage) MUST be normalized to the `0.0 - 1.0` range (where 1.0 represents 100%) before being mapped to core entities, ensuring consistency across different providers.
     *   **Home Team Flag:** `game_team_stats.is_home` is set by the persistence service from the `HomeTeamStat`/`AwayTeamStat` role, not by transformers. The column has no default; a partial unique index allows at most one home row per game. The API reads this column (shared DB contract).
-*   **Player Processing (Discovery & Ingestion):**
-    *   **Discovery**: Check if player exists in local DB.
-    *   **Ingestion**: Fetch bio from provider only if missing or player is new.
+*   **Game import**
+    *   A missing calendar array or a count mismatch (API NBA `results`, Sportoteka `totalCount`) fails the poll. A bad box score skips one game with one warning. Sportoteka uses the exact date range for manual runs and only counts `startRole == "Player"`.
+    *   Infobasket uses a validated lowercase `leadHost` in URLs, scopes and calendar filenames. Refresh the schedule after 24 hours or on a manual run. Read status and scores from the current box score.
+    *   When the game key matches, compare the home and away team IDs and any game IDs from the same source. Reject a reused source key for a different game in the same tournament.
+    *   Require a start time and players on both sides. Reject repeated player IDs across the entire game. Look up all player links together. Fetch a bio only for an unlinked ID when it can supply a missing name or date.
+    *   Use `GameTransaction.Within` to save the game, source, both teams’ stats, player records, links and player stats together. Lock existing players in ascending ID order and recheck links. With no link, use the exact name and calendar day. A new ID without a birth date can use an unoccupied name and `0001-01-01`. Ambiguity rolls back the game.
+    *   Retry once on a race for a player or link. Count the game and send `game-imported` only after `SaveGame` commits a new game.
 *   **Naming:**
     *   Repositories should have interfaces in `ports` and implementations in `adapters/<name>_repo/gorm.go`.
     *   Constructors should follow the `NewGormRepo(...)` pattern.

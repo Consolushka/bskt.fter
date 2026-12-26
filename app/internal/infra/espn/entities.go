@@ -1,7 +1,9 @@
 package espn
 
+import "IMP/app/internal/infra/calendar"
+
 type EventEntity struct {
-	Id           string              `json:"id"`
+	Id           calendar.EventID    `json:"id"`
 	Date         string              `json:"date"` // "2026-10-29T00:00Z"
 	Season       SeasonEntity        `json:"season"`
 	Competitions []CompetitionEntity `json:"competitions"`
@@ -13,6 +15,10 @@ type SeasonEntity struct {
 }
 
 type CompetitionEntity struct {
+	// Date хранит время соревнования для сверки с событием.
+	Date string `json:"date"`
+	// TimeValid отличает неизвестное время от действительной полуночи.
+	TimeValid   *bool                 `json:"timeValid"`
 	Type        CompetitionTypeEntity `json:"type"` // Abbreviation "STD" | "ALLSTAR" | ...
 	Status      StatusEntity          `json:"status"`
 	Competitors []CompetitorEntity    `json:"competitors"`

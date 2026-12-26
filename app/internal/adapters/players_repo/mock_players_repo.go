@@ -7,6 +7,7 @@ package players_repo
 import (
 	players "IMP/app/internal/core/players"
 	reflect "reflect"
+	time "time"
 
 	gomock "github.com/golang/mock/gomock"
 )
@@ -34,47 +35,107 @@ func (m *MockPlayersRepo) EXPECT() *MockPlayersRepoMockRecorder {
 	return m.recorder
 }
 
-// FirstOrCreate mocks base method.
-func (m *MockPlayersRepo) FirstOrCreate(player players.PlayerModel) (players.PlayerModel, error) {
+// CreateIfAbsent mocks base method.
+func (m *MockPlayersRepo) CreateIfAbsent(player players.PlayerModel) (players.PlayerModel, bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FirstOrCreate", player)
+	ret := m.ctrl.Call(m, "CreateIfAbsent", player)
 	ret0, _ := ret[0].(players.PlayerModel)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// CreateIfAbsent indicates an expected call of CreateIfAbsent.
+func (mr *MockPlayersRepoMockRecorder) CreateIfAbsent(player interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateIfAbsent", reflect.TypeOf((*MockPlayersRepo)(nil).CreateIfAbsent), player)
+}
+
+// CreateStat mocks base method.
+func (m *MockPlayersRepo) CreateStat(stat players.GameTeamPlayerStatModel) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateStat", stat)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateStat indicates an expected call of CreateStat.
+func (mr *MockPlayersRepoMockRecorder) CreateStat(stat interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateStat", reflect.TypeOf((*MockPlayersRepo)(nil).CreateStat), stat)
+}
+
+// LinkIfAbsent mocks base method.
+func (m *MockPlayersRepo) LinkIfAbsent(scope, externalId string, playerId uint) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LinkIfAbsent", scope, externalId, playerId)
+	ret0, _ := ret[0].(bool)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// FirstOrCreate indicates an expected call of FirstOrCreate.
-func (mr *MockPlayersRepoMockRecorder) FirstOrCreate(player interface{}) *gomock.Call {
+// LinkIfAbsent indicates an expected call of LinkIfAbsent.
+func (mr *MockPlayersRepoMockRecorder) LinkIfAbsent(scope, externalId, playerId interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FirstOrCreate", reflect.TypeOf((*MockPlayersRepo)(nil).FirstOrCreate), player)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LinkIfAbsent", reflect.TypeOf((*MockPlayersRepo)(nil).LinkIfAbsent), scope, externalId, playerId)
 }
 
-// ListByFullName mocks base method.
-func (m *MockPlayersRepo) ListByFullName(fullName string) ([]players.PlayerModel, error) {
+// ListByExternalIds mocks base method.
+func (m *MockPlayersRepo) ListByExternalIds(scope string, ids []string) (map[string]players.PlayerModel, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListByFullName", fullName)
+	ret := m.ctrl.Call(m, "ListByExternalIds", scope, ids)
+	ret0, _ := ret[0].(map[string]players.PlayerModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListByExternalIds indicates an expected call of ListByExternalIds.
+func (mr *MockPlayersRepoMockRecorder) ListByExternalIds(scope, ids interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByExternalIds", reflect.TypeOf((*MockPlayersRepo)(nil).ListByExternalIds), scope, ids)
+}
+
+// ListByNameAndDay mocks base method.
+func (m *MockPlayersRepo) ListByNameAndDay(name string, day time.Time) ([]players.PlayerModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListByNameAndDay", name, day)
 	ret0, _ := ret[0].([]players.PlayerModel)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ListByFullName indicates an expected call of ListByFullName.
-func (mr *MockPlayersRepoMockRecorder) ListByFullName(fullName interface{}) *gomock.Call {
+// ListByNameAndDay indicates an expected call of ListByNameAndDay.
+func (mr *MockPlayersRepoMockRecorder) ListByNameAndDay(name, day interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByFullName", reflect.TypeOf((*MockPlayersRepo)(nil).ListByFullName), fullName)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByNameAndDay", reflect.TypeOf((*MockPlayersRepo)(nil).ListByNameAndDay), name, day)
 }
 
-// FirstOrCreateStat mocks base method.
-func (m *MockPlayersRepo) FirstOrCreateStat(playerStat players.GameTeamPlayerStatModel) (players.GameTeamPlayerStatModel, error) {
+// ListLinks mocks base method.
+func (m *MockPlayersRepo) ListLinks(ids []uint) ([]players.PlayerExternalIdModel, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FirstOrCreateStat", playerStat)
-	ret0, _ := ret[0].(players.GameTeamPlayerStatModel)
+	ret := m.ctrl.Call(m, "ListLinks", ids)
+	ret0, _ := ret[0].([]players.PlayerExternalIdModel)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// FirstOrCreateStat indicates an expected call of FirstOrCreateStat.
-func (mr *MockPlayersRepoMockRecorder) FirstOrCreateStat(playerStat interface{}) *gomock.Call {
+// ListLinks indicates an expected call of ListLinks.
+func (mr *MockPlayersRepoMockRecorder) ListLinks(ids interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FirstOrCreateStat", reflect.TypeOf((*MockPlayersRepo)(nil).FirstOrCreateStat), playerStat)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListLinks", reflect.TypeOf((*MockPlayersRepo)(nil).ListLinks), ids)
+}
+
+// LockByIds mocks base method.
+func (m *MockPlayersRepo) LockByIds(ids []uint) ([]players.PlayerModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockByIds", ids)
+	ret0, _ := ret[0].([]players.PlayerModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LockByIds indicates an expected call of LockByIds.
+func (mr *MockPlayersRepoMockRecorder) LockByIds(ids interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockByIds", reflect.TypeOf((*MockPlayersRepo)(nil).LockByIds), ids)
 }

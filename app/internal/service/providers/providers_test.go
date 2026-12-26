@@ -132,7 +132,7 @@ func TestNewProvider(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			provider, err := NewProvider(tc.providerName, tc.externalID, tc.params, cfg)
+			provider, err := NewProvider(tc.providerName, tc.externalID, tc.params, cfg, ports.PollOptions{})
 
 			if tc.wantErr != "" {
 				if err == nil {
@@ -181,5 +181,21 @@ func TestNewProvider(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestInfobasketScope проверяет единое имя базы и отказ от недопустимых поддоменов.
+func TestInfobasketScope(t *testing.T) {
+	id := "12"
+	for _, host := range []any{"reg", "Reg", "REG", "a.b", "-reg", "reg-", strings.Repeat("x", 64), 123} {
+		params := map[string]any{"leadHost": host}
+		source, err := NewProvider(Infobasket, &id, &params, config.ProvidersConfig{InfobasketRateLimit: 10}, ports.PollOptions{})
+		if host == "Reg" || host == "reg" || host == "REG" {
+			if err != nil || source.(ports.TeamIdScopeProvider).TeamIdScope() != "INFOBASKET:reg" {
+				t.Fatalf("invalid scope for %v", host)
+			}
+		} else if err == nil {
+			t.Fatalf("accepted invalid host %v", host)
+		}
 	}
 }

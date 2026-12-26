@@ -1,26 +1,26 @@
 package api_basketball
 
 import (
+	"IMP/app/internal/infra/calendar"
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 )
 
 type GameEntity struct {
-	Id        int       `json:"id"`
-	Date      time.Time `json:"date"`
-	Time      string    `json:"time"`
-	Timestamp int64     `json:"timestamp"`
-	Timezone  string    `json:"timezone"`
-	Stage     *string   `json:"stage"`
-	Week      string    `json:"week"`
-	Venue     string    `json:"venue"`
-	Status    Status    `json:"status"`
-	League    League    `json:"league"`
-	Country   Country   `json:"country"`
-	Teams     Teams     `json:"teams"`
-	Scores    Scores    `json:"scores"`
+	Id        calendar.GameID   `json:"id"`
+	Date      calendar.GameTime `json:"date"`
+	Time      string            `json:"IMP/app/internal/infra/calendar"`
+	Timestamp int64             `json:"timestamp"`
+	Timezone  string            `json:"timezone"`
+	Stage     *string           `json:"stage"`
+	Week      string            `json:"week"`
+	Venue     string            `json:"venue"`
+	Status    Status            `json:"status"`
+	League    League            `json:"league"`
+	Country   Country           `json:"country"`
+	Teams     Teams             `json:"teams"`
+	Scores    Scores            `json:"scores"`
 }
 
 type Status struct {

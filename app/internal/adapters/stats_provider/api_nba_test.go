@@ -1,6 +1,9 @@
 package stats_provider
 
 import (
+	"IMP/app/internal/infra/calendar"
+	"IMP/app/internal/ports"
+
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/api_nba"
@@ -18,7 +21,7 @@ func TestApiNbaStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := api_nba.NewMockClientInterface(ctrl)
-	adapter := NewApiNbaStatsProviderAdapter(mockClient)
+	adapter := NewApiNbaStatsProviderAdapter(mockClient, ports.PollOptions{})
 
 	t.Run("successfully fetches player bio", func(t *testing.T) {
 		playerId := "123"
@@ -27,9 +30,9 @@ func TestApiNbaStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 			Return(api_nba.PlayersResponse{
 				Response: []api_nba.PlayerEntity{
 					{
-						Firstname: "John",
-						Lastname:  "Doe",
-						Birth:     api_nba.PlayerBirthEntity{Date: "1990-01-01"},
+						Id: 123, Firstname: "John",
+						Lastname: "Doe",
+						Birth:    api_nba.PlayerBirthEntity{Date: "1990-01-01"},
 					},
 				},
 			}, nil)
@@ -47,7 +50,7 @@ func TestApiNbaStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 
 	t.Run("returns error when id is not a number", func(t *testing.T) {
 		_, err := adapter.GetPlayerBio("invalid")
-		assert.ErrorContains(t, err, "atoi")
+		assert.ErrorContains(t, err, "invalid numeric ID")
 	})
 
 	t.Run("returns error when PlayerInfo API call fails", func(t *testing.T) {
@@ -66,7 +69,7 @@ func TestApiNbaStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 			Return(api_nba.PlayersResponse{Response: []api_nba.PlayerEntity{}}, nil)
 
 		_, err := adapter.GetPlayerBio("456")
-		assert.EqualError(t, err, "empty player info response")
+		assert.EqualError(t, err, "missing requested player biography")
 	})
 
 	t.Run("returns error when birth date format is invalid", func(t *testing.T) {
@@ -75,13 +78,13 @@ func TestApiNbaStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 			Return(api_nba.PlayersResponse{
 				Response: []api_nba.PlayerEntity{
 					{
-						Birth: api_nba.PlayerBirthEntity{Date: "invalid-date"},
+						Id: 789, Birth: api_nba.PlayerBirthEntity{Date: "invalid-date"},
 					},
 				},
 			}, nil)
 
 		_, err := adapter.GetPlayerBio("789")
-		assert.ErrorContains(t, err, "time.Parse")
+		assert.ErrorContains(t, err, "invalid birth date")
 	})
 }
 
@@ -90,14 +93,14 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		mockClient := api_nba.NewMockClientInterface(ctrl)
-		adapter := NewApiNbaStatsProviderAdapter(mockClient)
+		adapter := NewApiNbaStatsProviderAdapter(mockClient, ports.PollOptions{})
 
 		date := time.Date(2024, 2, 14, 0, 0, 0, 0, time.UTC)
 		dateStr := "2024-02-14"
 
 		mockClient.EXPECT().
 			Games(0, dateStr, "", "", "", "").
-			Return(api_nba.GamesResponse{
+			Return(api_nba.GamesResponse{Results: 1,
 				Response: []api_nba.GameEntity{
 					{
 						Id:     1001,
@@ -106,7 +109,7 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 							Home:     api_nba.TeamEntity{Id: 1, Code: "LAL"},
 							Visitors: api_nba.TeamEntity{Id: 2, Code: "BOS"},
 						},
-						Date: api_nba.GameDateEntity{Start: date},
+						Date: api_nba.GameDateEntity{Start: calendar.GameTime(date)},
 					},
 				},
 			}, nil)
@@ -122,7 +125,7 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		mockClient := api_nba.NewMockClientInterface(ctrl)
-		adapter := NewApiNbaStatsProviderAdapter(mockClient)
+		adapter := NewApiNbaStatsProviderAdapter(mockClient, ports.PollOptions{})
 
 		from := time.Date(2024, 2, 14, 0, 0, 0, 0, time.UTC)
 		to := time.Date(2024, 2, 15, 0, 0, 0, 0, time.UTC)
@@ -132,9 +135,9 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		for i, d := range dates {
 			mockClient.EXPECT().
 				Games(0, d, "", "", "", "").
-				Return(api_nba.GamesResponse{
+				Return(api_nba.GamesResponse{Results: 1,
 					Response: []api_nba.GameEntity{
-						{Id: 1000 + i, Status: api_nba.GameStatusEntity{Short: 3}},
+						{Id: calendar.GameID(1000 + i), Date: api_nba.GameDateEntity{Start: calendar.GameTime(from)}, Teams: api_nba.GameTeamsEntity{Home: api_nba.TeamEntity{Id: 1}, Visitors: api_nba.TeamEntity{Id: 2}}, Status: api_nba.GameStatusEntity{Short: 3}},
 					},
 				}, nil)
 		}
@@ -149,13 +152,13 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		mockClient := api_nba.NewMockClientInterface(ctrl)
-		adapter := NewApiNbaStatsProviderAdapter(mockClient)
+		adapter := NewApiNbaStatsProviderAdapter(mockClient, ports.PollOptions{})
 
 		from := time.Date(2024, 2, 14, 0, 0, 0, 0, time.UTC)
 		to := time.Date(2024, 2, 15, 0, 0, 0, 0, time.UTC)
 
 		// Return same game for both dates
-		game := api_nba.GameEntity{
+		game := api_nba.GameEntity{Date: api_nba.GameDateEntity{Start: calendar.GameTime(from)},
 			Id:     1001,
 			Status: api_nba.GameStatusEntity{Short: 3},
 			Teams: api_nba.GameTeamsEntity{
@@ -166,11 +169,11 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 
 		mockClient.EXPECT().
 			Games(0, "2024-02-14", "", "", "", "").
-			Return(api_nba.GamesResponse{Response: []api_nba.GameEntity{game}}, nil)
+			Return(api_nba.GamesResponse{Results: 1, Response: []api_nba.GameEntity{game}}, nil)
 
 		mockClient.EXPECT().
 			Games(0, "2024-02-15", "", "", "", "").
-			Return(api_nba.GamesResponse{Response: []api_nba.GameEntity{game}}, nil)
+			Return(api_nba.GamesResponse{Results: 1, Response: []api_nba.GameEntity{game}}, nil)
 
 		games, err := adapter.GetGamesStatsByPeriod(from, to)
 
@@ -178,11 +181,11 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		assert.Len(t, games, 1, "Should deduplicate game with ID 1001")
 	})
 
-	t.Run("doesn't return error when any API call fails (resilience)", func(t *testing.T) {
+	t.Run("fails when one day is unavailable", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		mockClient := api_nba.NewMockClientInterface(ctrl)
-		adapter := NewApiNbaStatsProviderAdapter(mockClient)
+		adapter := NewApiNbaStatsProviderAdapter(mockClient, ports.PollOptions{})
 
 		date := time.Date(2024, 2, 14, 0, 0, 0, 0, time.UTC)
 		mockClient.EXPECT().
@@ -190,7 +193,7 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 			Return(api_nba.GamesResponse{}, errors.New("api error")).AnyTimes()
 
 		games, err := adapter.GetGamesStatsByPeriod(date, date)
-		require.NoError(t, err)
+		require.Error(t, err)
 		assert.Empty(t, games)
 	})
 }
@@ -200,20 +203,18 @@ func TestApiNbaStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := api_nba.NewMockClientInterface(ctrl)
-	adapter := NewApiNbaStatsProviderAdapter(mockClient)
+	adapter := NewApiNbaStatsProviderAdapter(mockClient, ports.PollOptions{})
 
-	t.Run("returns game as is if ExternalGameId is empty", func(t *testing.T) {
+	t.Run("rejects missing game ID", func(t *testing.T) {
 		inputGame := games.GameStatEntity{ExternalGameId: ""}
-		result, err := adapter.EnrichGameStats(inputGame)
-
-		require.NoError(t, err)
-		assert.Equal(t, inputGame, result)
+		_, err := adapter.EnrichGameStats(inputGame)
+		require.Error(t, err)
 	})
 
 	t.Run("returns error when ExternalGameId is not a number", func(t *testing.T) {
 		inputGame := games.GameStatEntity{ExternalGameId: "not-a-number"}
 		_, err := adapter.EnrichGameStats(inputGame)
-		assert.ErrorContains(t, err, "atoi")
+		assert.ErrorContains(t, err, "invalid numeric ID")
 	})
 
 	t.Run("successfully enriches game stats", func(t *testing.T) {
@@ -228,7 +229,9 @@ func TestApiNbaStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 			Return(api_nba.PlayerStatisticResponse{
 				Response: []api_nba.PlayerStatisticEntity{
 					{
-						Player:    api_nba.PlayerStatisticsPlayerGeneralDataEntity{Id: 101, Firstname: "LeBron", Lastname: "James"},
+						Game: struct {
+							Id int `json:"id"`
+						}{Id: 1001}, Player: api_nba.PlayerStatisticsPlayerGeneralDataEntity{Id: 101, Firstname: "LeBron", Lastname: "James"},
 						Team:      api_nba.TeamEntity{Id: 1},
 						Points:    30,
 						Min:       "30:00",
@@ -269,4 +272,79 @@ func TestApiNbaStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 		_, err := adapter.EnrichGameStats(game)
 		assert.ErrorContains(t, err, "api error")
 	})
+}
+
+// TestNBAResults проверяет счётчик до отбора завершённых игр и границу ограничения 48 часов.
+func TestNBAResults(t *testing.T) {
+	day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ n, total int }{{0, 0}, {1, 0}, {0, 2}, {2, 1}, {2, 2}} {
+		client := api_nba.NewMockClientInterface(gomock.NewController(t))
+		adapter := NewApiNbaStatsProviderAdapter(client, ports.PollOptions{})
+		adapter.now = func() time.Time { return day.Add(48 * time.Hour) }
+		client.EXPECT().Games(0, "2026-01-01", "", "", "", "").Return(api_nba.GamesResponse{Results: tc.total, Response: make([]api_nba.GameEntity, tc.n)}, nil)
+		_, err := adapter.GetGamesStatsByPeriod(day, day.Add(time.Hour))
+		require.Equal(t, tc.n == tc.total, err == nil)
+	}
+	var skipped []time.Time
+	adapter := NewApiNbaStatsProviderAdapter(api_nba.NewMockClientInterface(gomock.NewController(t)), ports.PollOptions{OnSkippedDate: func(d time.Time) { skipped = append(skipped, d) }})
+	adapter.now = func() time.Time { return day.Add(48*time.Hour + time.Second) }
+	_, err := adapter.GetGamesStatsByPeriod(day, day.Add(time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, []time.Time{day}, skipped)
+	require.False(t, skipNBADate(day, day.Add(time.Hour), day.Add(49*time.Hour)))
+}
+
+// TestNBAProtocol проверяет исходные очки до сужения типа и полноту обеих сторон.
+func TestNBAProtocol(t *testing.T) {
+	for _, test := range []string{"valid", "zero", "max", "overflow", "negative", "missing", "wrong team", "wrong game", "API error", "short score"} {
+		t.Run(test, func(t *testing.T) {
+			response := providerFixture[api_nba.PlayerStatisticResponse](t, "api_nba/testdata/players_statistics.json")
+			client := api_nba.NewMockClientInterface(gomock.NewController(t))
+			game := games.GameStatEntity{ExternalGameId: "391053", HomeTeamExternalId: 813, AwayTeamExternalId: 814}
+			game.HomeTeamStat.GameTeamStatModel.Score = 80
+			game.AwayTeamStat.GameTeamStatModel.Score = 75
+			home := &response.Response[0]
+			valid := false
+			switch test {
+			case "valid":
+				valid = true
+			case "zero":
+				home.Points = 0
+				game.HomeTeamStat.GameTeamStatModel.Score = 0
+				valid = true
+			case "max":
+				home.Points = 255
+				game.HomeTeamStat.GameTeamStatModel.Score = 255
+				valid = true
+			case "overflow":
+				home.Points = 256
+			case "negative":
+				home.Points = -1
+				extra := *home
+				extra.Points = 81
+				response.Response = append(response.Response, extra)
+			case "missing":
+				response.Response = response.Response[1:]
+				valid = true
+			case "wrong team":
+				home.Team.Id = 99
+			case "wrong game":
+				home.Game.Id = 99
+			case "API error":
+				response.Errors = []any{"secret"}
+			case "short score":
+				home.Points = 54
+			}
+			client.EXPECT().PlayersStatistics(0, 391053, 0, "").Return(response, nil)
+			adapter := NewApiNbaStatsProviderAdapter(client, ports.PollOptions{})
+			_, err := adapter.EnrichGameStats(game)
+			require.Equal(t, valid, err == nil)
+			if test == "short score" {
+				require.ErrorContains(t, err, "home points: team 80, players 54")
+			}
+			if err != nil {
+				require.NotContains(t, err.Error(), "secret")
+			}
+		})
+	}
 }

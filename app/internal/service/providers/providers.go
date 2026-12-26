@@ -2,6 +2,7 @@ package providers
 
 import (
 	"IMP/app/internal/adapters/stats_provider"
+	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/api_basketball"
 	"IMP/app/internal/infra/api_nba"
 	"IMP/app/internal/infra/config"
@@ -11,7 +12,9 @@ import (
 	"IMP/app/internal/ports"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
+	"strings"
 )
 
 type Provider string
@@ -24,7 +27,19 @@ const (
 	Sportoteka    = "SPORTOTEKA"
 )
 
-func NewProvider(providerName string, externalId *string, params *map[string]interface{}, cfg config.ProvidersConfig) (ports.StatsProvider, error) {
+// NeedsBio сообщает, может ли карточка дополнить данные протокола.
+func NeedsBio(name string, player players.PlayerModel) bool {
+	switch name {
+	case EspnNba, ApiNba:
+		return strings.TrimSpace(player.FullName) == "" || !players.IsKnownBirthDate(player.BirthDate)
+	case ApiBasketball:
+		return strings.TrimSpace(player.FullName) == ""
+	}
+	return false
+}
+
+// NewProvider создаёт клиента и адаптер для одного турнира.
+func NewProvider(providerName string, externalId *string, params *map[string]interface{}, cfg config.ProvidersConfig, options ports.PollOptions) (ports.StatsProvider, error) {
 	switch providerName {
 	case ApiBasketball:
 		if externalId == nil {
@@ -38,14 +53,14 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 
 		return stats_provider.NewApiBasketballStatsProviderAdapter(
 			api_basketball.NewClient("https://v1.basketball.api-sports.io", cfg.ApiSportApiKey, cfg.ApiBasketballRateLimit),
-			leagueId,
+			leagueId, options,
 		), nil
 	case ApiNba:
 		return stats_provider.NewApiNbaStatsProviderAdapter(
-			api_nba.NewClient("https://v2.nba.api-sports.io", cfg.ApiSportApiKey, cfg.ApiNbaRateLimit),
+			api_nba.NewClient("https://v2.nba.api-sports.io", cfg.ApiSportApiKey, cfg.ApiNbaRateLimit), options,
 		), nil
 	case EspnNba:
-		adapter, err := stats_provider.NewEspnNbaStatsProviderAdapter(espn.NewClient(cfg.EspnRateLimit))
+		adapter, err := stats_provider.NewEspnNbaStatsProviderAdapter(espn.NewClient(cfg.EspnRateLimit), options)
 		if err != nil {
 			return nil, fmt.Errorf("espn adapter: %w", err)
 		}
@@ -63,15 +78,16 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 		if params == nil {
 			return nil, errors.New("params must be set")
 		}
-		leadHost := (*params)["leadHost"]
-		if leadHost == nil {
+		leadHost, ok := (*params)["leadHost"].(string)
+		if !ok || !dnsLabel.MatchString(leadHost) {
 			return nil, errors.New("leadHost must be set")
 		}
 
+		leadHost = strings.ToLower(leadHost)
 		return stats_provider.NewInfobasketStatsProviderAdapter(
-			infobasket.NewInfobasketClient(leadHost.(string), cfg.InfobasketRateLimit),
+			infobasket.NewInfobasketClient(leadHost, cfg.InfobasketRateLimit),
 			intExternalId,
-			leadHost.(string),
+			leadHost, options,
 		), nil
 	case Sportoteka:
 		if externalId == nil {
@@ -89,9 +105,11 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 		return stats_provider.NewSportotekaStatsProvider(
 			sportoteka.NewClient(cfg.SportotekaRateLimit),
 			*externalId,
-			int(year.(float64)),
+			int(year.(float64)), options,
 		), nil
 	}
 
 	return nil, errors.New("unknown provider: " + providerName)
 }
+
+var dnsLabel = regexp.MustCompile("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")

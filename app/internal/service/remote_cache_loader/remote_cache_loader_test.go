@@ -145,7 +145,7 @@ func TestSaveToLocalCacheStorage_ReturnsMkdirAllError(t *testing.T) {
 func TestIsNeedToBeDownload(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	if !isNeedToBeDownload("missing.json", time.Hour) {
+	if !isNeedToBeDownload("missing.json", time.Hour, time.Now()) {
 		t.Fatal("expected missing file to require download")
 	}
 
@@ -157,7 +157,12 @@ func TestIsNeedToBeDownload(t *testing.T) {
 		t.Fatalf("failed to write fresh file: %v", err)
 	}
 
-	if isNeedToBeDownload(cacheFile, time.Hour) {
+	info, err := os.Stat(cacheFile)
+	require.NoError(t, err)
+	deadline := info.ModTime().Add(time.Hour)
+	require.True(t, isNeedToBeDownload(cacheFile, time.Hour, deadline))
+	require.True(t, isNeedToBeDownload(cacheFile, time.Hour, deadline.Add(time.Nanosecond)))
+	if isNeedToBeDownload(cacheFile, time.Hour, deadline.Add(-time.Nanosecond)) {
 		t.Fatal("expected fresh file to skip download")
 	}
 }
@@ -211,18 +216,16 @@ func TestLoadLocalFileProtectsCacheData(t *testing.T) {
 			}
 
 			got, err := LoadLocalFile[string](resource)
-			if tc.name == "write" {
-				var pathErr *os.PathError
-				require.ErrorAs(t, err, &pathErr)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, "old cache", got)
+			require.Empty(t, got)
+			require.ErrorContains(t, err, tc.wantError)
+			require.NotContains(t, err.Error(), private)
+			require.Empty(t, recorder.errors)
+			if tc.name != "write" {
+				previous, readErr := getFromLocalStorage[string](filePath)
+				require.NoError(t, readErr)
+				require.Equal(t, "old cache", previous)
 			}
-			require.Len(t, recorder.errors, 1)
-			logged := fmt.Sprint(recorder.errors[0])
-			assert.NotContains(t, logged, private)
-			assert.NotContains(t, logged, decimalBytes)
-			assert.Contains(t, logged, tc.wantError)
+
 		})
 	}
 }

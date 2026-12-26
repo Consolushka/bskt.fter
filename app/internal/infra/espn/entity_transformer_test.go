@@ -242,7 +242,9 @@ func manualSummary(labels []string, stats []string) SummaryResponse {
 			}},
 		}
 	}
-	return SummaryResponse{Boxscore: BoxscoreEntity{Players: []BoxscorePlayersEntity{block("16"), block("9")}}}
+	summary := SummaryResponse{Boxscore: BoxscoreEntity{Players: []BoxscorePlayersEntity{block("16"), block("9")}}}
+	summary.Header.Competitions = []SummaryCompetition{{Competitors: []CompetitorEntity{{HomeAway: "home", Team: TeamEntity{Id: "16"}, Score: "0"}, {HomeAway: "away", Team: TeamEntity{Id: "9"}, Score: "0"}}}}
+	return summary
 }
 
 func TestEntityTransformer_MapBoxScore_LabelsOrderIndependent(t *testing.T) {
@@ -293,7 +295,7 @@ func TestEntityTransformer_MapBoxScore_ReturnsErrorOnUnknownTeam(t *testing.T) {
 	require.ErrorContains(t, err, "99")
 }
 
-func TestEntityTransformer_MapBoxScore_ReturnsErrorWhenTeamMissing(t *testing.T) {
+func TestEntityTransformer_MapBoxScore_KeepsAvailableTeam(t *testing.T) {
 	labels := []string{"MIN", "PTS", "REB", "AST", "TO", "STL", "BLK", "FG", "+/-"}
 	stats := []string{"20", "10", "5", "4", "3", "2", "1", "4-8", "+2"}
 	summary := manualSummary(labels, stats)
@@ -301,7 +303,9 @@ func TestEntityTransformer_MapBoxScore_ReturnsErrorWhenTeamMissing(t *testing.T)
 
 	game := manualGame()
 	err := NewEntityTransformer().MapBoxScore(summary, &game)
-	require.ErrorContains(t, err, "missing")
+	require.NoError(t, err)
+	require.Len(t, game.HomeTeamStat.PlayerStats, 1)
+	require.Empty(t, game.AwayTeamStat.PlayerStats)
 }
 
 func TestEntityTransformer_VerifyTotals_Fixture(t *testing.T) {
@@ -400,7 +404,6 @@ func TestEntityTransformer_MapBoxScore_ErrorBranches(t *testing.T) {
 		{"non-numeric stat", func(s *SummaryResponse) { s.Boxscore.Players[0].Statistics[0].Athletes[0].Stats[1] = "ten" }, `PTS "ten"`},
 		{"malformed FG", func(s *SummaryResponse) { s.Boxscore.Players[0].Statistics[0].Athletes[0].Stats[7] = "4/8" }, `FG "4/8"`},
 		{"non-numeric team id", func(s *SummaryResponse) { s.Boxscore.Players[0].Team.Id = "x" }, `team id "x"`},
-		{"team without statistics", func(s *SummaryResponse) { s.Boxscore.Players[0].Statistics = nil }, "has no statistics"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -457,23 +460,76 @@ func TestEntityTransformer_TransformEvent_ReturnsErrorOnEmptyId(t *testing.T) {
 	require.ErrorContains(t, err, "without id")
 }
 
-func TestEntityTransformer_MapAthleteBio_ReturnsErrorOnEmptyName(t *testing.T) {
-	_, err := NewEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DateOfBirth: "2002-09-30T07:00Z"})
-	require.ErrorContains(t, err, "displayName is empty")
+func TestEntityTransformer_MapAthleteBio_KeepsAvailableFieldOnEmptyName(t *testing.T) {
+	bio, err := NewEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DateOfBirth: "2002-09-30T07:00Z"})
+	require.NoError(t, err)
+	require.Equal(t, 2002, bio.BirthDate.Year())
 }
 
-func TestEntityTransformer_MapAthleteBio_ReturnsErrorOnEmptyDate(t *testing.T) {
-	_, err := NewEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DisplayName: "X"})
-	require.ErrorContains(t, err, "dateOfBirth is empty")
+func TestEntityTransformer_MapAthleteBio_KeepsAvailableFieldOnEmptyDate(t *testing.T) {
+	bio, err := NewEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DisplayName: "X"})
+	require.NoError(t, err)
+	require.Equal(t, "X", bio.FullName)
 }
 
 func TestEntityTransformer_MapAthleteBio_ReturnsErrorOnInvalidDate(t *testing.T) {
 	_, err := NewEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DisplayName: "X", DateOfBirth: "not-a-date!"})
-	require.ErrorContains(t, err, "not-a-date!")
+	require.ErrorContains(t, err, "invalid dateOfBirth")
 }
 
 func TestTeamCode(t *testing.T) {
 	for in, want := range map[string]string{"GS": "GSW", "UTAH": "UTA", "MIN": "MIN", "": ""} {
 		assert.Equal(t, want, teamCode(in), "input %q", in)
+	}
+}
+
+// TestSummaryIdentity сверяет заголовок реального матча, перестановки и повтор блоков.
+func TestSummaryIdentity(t *testing.T) {
+	for _, test := range []string{"valid", "no header", "no status", "no date", "no ID", "unfinished", "wrong ID", "wrong date", "wrong team", "wrong score", "home twice", "away twice", "points overflow"} {
+		t.Run(test, func(t *testing.T) {
+			game := fixtureGame(t)
+			summary := loadFixture[SummaryResponse](t, "summary_with_event.json")
+			summary.Boxscore = loadFixture[SummaryResponse](t, "summary_401909888.json").Boxscore
+			comp := &summary.Header.Competitions[0]
+			valid := false
+			switch test {
+			case "valid":
+				valid = true
+			case "no header":
+				summary.Header.Competitions = nil
+			case "no status":
+				comp.Status.Type.Completed = nil
+				valid = true
+			case "no date":
+				comp.Date = ""
+				valid = true
+			case "no ID":
+				summary.Header.Id = ""
+				valid = true
+			case "unfinished":
+				*comp.Status.Type.Completed = false
+			case "wrong ID":
+				summary.Header.Id = "7"
+			case "wrong date":
+				comp.Date = "2026-10-28T00:00Z"
+			case "wrong team":
+				comp.Competitors[0].Team.Id = "9"
+			case "wrong score":
+				comp.Competitors[0].Score = "119"
+			case "home twice":
+				summary.Boxscore.Players = append(summary.Boxscore.Players, summary.Boxscore.Players[1])
+			case "away twice":
+				summary.Boxscore.Players = append(summary.Boxscore.Players, summary.Boxscore.Players[0])
+			case "points overflow":
+				stats := summary.Boxscore.Players[0].Statistics[0]
+				for i, label := range stats.Labels {
+					if label == "PTS" {
+						stats.Athletes[0].Stats[i] = "258"
+					}
+				}
+			}
+			err := NewEntityTransformer().MapBoxScore(summary, &game)
+			require.Equal(t, valid, err == nil)
+		})
 	}
 }

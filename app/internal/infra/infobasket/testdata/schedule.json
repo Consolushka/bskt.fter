@@ -1,0 +1,16 @@
+[
+  {
+    "GameID": 1085057,
+    "CompId": 1411736,
+    "GameDate": "07.09.2026",
+    "HasTime": true,
+    "GameTime": "20:30",
+    "GameTimeMsk": "20:30",
+    "GameDateTimeMoscow": "/Date(1788802200000)/",
+    "GameStatus": 1,
+    "TeamAid": 31855,
+    "TeamBid": 79264,
+    "ScoreA": 143,
+    "ScoreB": 50
+  }
+]

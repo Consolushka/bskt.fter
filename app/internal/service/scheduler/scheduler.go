@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"IMP/app/internal/adapters/game_transaction"
 	"IMP/app/internal/adapters/games_repo"
 	"IMP/app/internal/adapters/players_repo"
 	"IMP/app/internal/adapters/teams_repo"
@@ -39,7 +40,7 @@ func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 	playersRepo := players_repo.NewGormRepo(db)
 	pollLogRepo := tournament_poll_logs_repo.NewGormRepo(db)
 
-	persistenceService := service.NewPersistenceService(gamesRepo, teamsRepo, playersRepo)
+	persistenceService := service.NewPersistenceService(game_transaction.NewGorm(db))
 	orchestrator := service.NewTournamentsOrchestrator(
 		persistenceService,
 		tournamentsRepo,
@@ -186,7 +187,7 @@ func (s *Scheduler) processTournament(tournament tournaments.TournamentModel) {
 	}
 
 	// 2. INGESTION: Run orchestration (it will handle internal poll logging)
-	if err := s.orchestrator.ProcessTournament(tournament, intervalStart, now, nextPollAt(tournament, now, s.pollInterval)); err != nil {
+	if err := s.orchestrator.ProcessTournament(tournament, intervalStart, now, nextPollAt(tournament, now, s.pollInterval), false); err != nil {
 		composite_logger.Error("Error while processing tournament games", map[string]interface{}{
 			"tournamentId": tournament.Id,
 			"error":        err,

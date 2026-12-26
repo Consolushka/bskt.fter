@@ -53,7 +53,7 @@ func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameS
 
 	businessEntity := games.GameStatEntity{
 		GameModel: games.GameModel{
-			ScheduledAt: game.Date,
+			ScheduledAt: time.Time(game.Date),
 			Duration:    duration,
 		},
 		HomeTeamStat: teams.TeamStatEntity{
@@ -82,10 +82,19 @@ func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameS
 }
 
 func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatsResponse, homeTeamId int, awayTeamId int, gameBusinessEntity *games.GameStatEntity) error {
+	if len(response.Errors) > 0 {
+		return games.ProtocolError("provider rejected player statistics")
+	}
+	if homeTeamId <= 0 || awayTeamId <= 0 || homeTeamId == awayTeamId {
+		return games.ProtocolError("invalid team IDs")
+	}
 	homeTeamPlayers := make([]players.PlayerStatisticEntity, 0)
 	awayTeamPlayers := make([]players.PlayerStatisticEntity, 0)
 
 	for _, playerStat := range response.Response {
+		if playerStat.Game.Id <= 0 || strconv.Itoa(playerStat.Game.Id) != gameBusinessEntity.ExternalGameId {
+			return games.ProtocolError("player statistics refer to another game")
+		}
 		playerStatEntity := players.PlayerStatisticEntity{}
 
 		err := e.mapPlayerStatistic(playerStat, &playerStatEntity)
@@ -98,6 +107,8 @@ func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatsResponse, ho
 			homeTeamPlayers = append(homeTeamPlayers, playerStatEntity)
 		case awayTeamId:
 			awayTeamPlayers = append(awayTeamPlayers, playerStatEntity)
+		default:
+			return games.ProtocolError("player statistics refer to another team")
 		}
 	}
 

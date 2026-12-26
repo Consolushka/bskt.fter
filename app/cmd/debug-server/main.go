@@ -2,6 +2,7 @@ package main
 
 import (
 	"IMP/app/database"
+	"IMP/app/internal/adapters/game_transaction"
 	"IMP/app/internal/adapters/games_repo"
 	"IMP/app/internal/adapters/players_repo"
 	"IMP/app/internal/adapters/teams_repo"
@@ -37,11 +38,7 @@ func main() {
 
 	tr := tournaments_repo.NewGormRepo(db)
 	orchestrator := service.NewTournamentsOrchestrator(
-		*service.NewPersistenceService(
-			games_repo.NewGormRepo(db),
-			teams_repo.NewGormRepo(db),
-			players_repo.NewGormRepo(db),
-		),
+		service.NewPersistenceService(game_transaction.NewGorm(db)),
 		tr,
 		players_repo.NewGormRepo(db),
 		teams_repo.NewGormRepo(db),
@@ -100,7 +97,7 @@ func main() {
 			return
 		}
 
-		if err = orchestrator.ProcessTournament(tournament, from, to, nil); err != nil {
+		if err = orchestrator.ProcessTournament(tournament, from, to, nil, true); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

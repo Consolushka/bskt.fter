@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type EntityTransformer struct {
@@ -26,7 +27,7 @@ func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameS
 
 	businessEntity := games.GameStatEntity{
 		GameModel: games.GameModel{
-			ScheduledAt: game.Date.Start,
+			ScheduledAt: time.Time(game.Date.Start),
 			Duration:    duration,
 		},
 		HomeTeamStat: teams.TeamStatEntity{
@@ -59,10 +60,23 @@ func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameS
 }
 
 func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatisticResponse, homeTeamId int, awayTeamId int, gameBusinessEntity *games.GameStatEntity) error {
+	if len(response.Errors) > 0 {
+		return games.ProtocolError("provider rejected player statistics")
+	}
+	if homeTeamId <= 0 || awayTeamId <= 0 || homeTeamId == awayTeamId {
+		return games.ProtocolError("invalid team IDs")
+	}
 	homeTeamPlayers := make([]players.PlayerStatisticEntity, 0)
 	awayTeamPlayers := make([]players.PlayerStatisticEntity, 0)
 
+	var homePoints, awayPoints int
 	for _, playerStat := range response.Response {
+		if playerStat.Points < 0 || playerStat.Points > 255 {
+			return games.ProtocolError(fmt.Sprintf("player %d points outside 0-255", playerStat.Player.Id))
+		}
+		if playerStat.Game.Id <= 0 || strconv.Itoa(playerStat.Game.Id) != gameBusinessEntity.ExternalGameId {
+			return games.ProtocolError("player statistics refer to another game")
+		}
 		playerStatEntity := players.PlayerStatisticEntity{}
 
 		playerStatsErr := e.mapPlayerStatistic(playerStat, &playerStatEntity)
@@ -72,12 +86,24 @@ func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatisticResponse
 
 		switch playerStat.Team.Id {
 		case homeTeamId:
+			homePoints += playerStat.Points
 			homeTeamPlayers = append(homeTeamPlayers, playerStatEntity)
 		case awayTeamId:
+			awayPoints += playerStat.Points
 			awayTeamPlayers = append(awayTeamPlayers, playerStatEntity)
+		default:
+			return games.ProtocolError("player statistics refer to another team")
 		}
 	}
 
+	if len(homeTeamPlayers) > 0 && len(awayTeamPlayers) > 0 {
+		if score := gameBusinessEntity.HomeTeamStat.GameTeamStatModel.Score; score != homePoints {
+			return games.ProtocolError(fmt.Sprintf("home points: team %d, players %d", score, homePoints))
+		}
+		if score := gameBusinessEntity.AwayTeamStat.GameTeamStatModel.Score; score != awayPoints {
+			return games.ProtocolError(fmt.Sprintf("away points: team %d, players %d", score, awayPoints))
+		}
+	}
 	gameBusinessEntity.HomeTeamStat.PlayerStats = homeTeamPlayers
 	gameBusinessEntity.AwayTeamStat.PlayerStats = awayTeamPlayers
 

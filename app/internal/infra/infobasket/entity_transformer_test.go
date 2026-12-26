@@ -1,6 +1,8 @@
 package infobasket
 
 import (
+	"github.com/stretchr/testify/require"
+
 	"testing"
 	"time"
 )
@@ -19,8 +21,8 @@ func TestEntityTransformer_Transform(t *testing.T) {
 					CompTeamNameEn:       "Home Team",
 					CompTeamRegionNameEn: "Home City",
 				},
-				TeamID: 2650,
-				Score:  100,
+				TeamNumber: 1, TeamID: 2650,
+				Score: 100,
 				Players: []PlayerBoxScoreDto{
 					{
 						PersonID:     10,
@@ -45,8 +47,8 @@ func TestEntityTransformer_Transform(t *testing.T) {
 					CompTeamNameEn:       "Away Team",
 					CompTeamRegionNameEn: "Away City",
 				},
-				TeamID: 1390,
-				Score:  94,
+				TeamNumber: 2, TeamID: 1390,
+				Score: 94,
 				Players: []PlayerBoxScoreDto{
 					{
 						PersonID:     20,
@@ -60,6 +62,9 @@ func TestEntityTransformer_Transform(t *testing.T) {
 		},
 	}
 
+	_, err := transformer.Transform(game)
+	require.ErrorContains(t, err, "birth date")
+	game.GameTeams[0].Players[1].PersonBirth = ""
 	entity, err := transformer.Transform(game)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -90,15 +95,15 @@ func TestEntityTransformer_Transform(t *testing.T) {
 	if entity.HomeTeamStat.GameTeamStatModel.FinalDiff != 6 {
 		t.Fatalf("unexpected home final diff: %d", entity.HomeTeamStat.GameTeamStatModel.FinalDiff)
 	}
-	// transformTeam preallocates len(team.Players), so invalid player leaves zero-value slot.
+
 	if len(entity.HomeTeamStat.PlayerStats) != 2 {
 		t.Fatalf("unexpected home players count: %d", len(entity.HomeTeamStat.PlayerStats))
 	}
 	if entity.HomeTeamStat.PlayerStats[0].PlayerModel.FullName != "Новый Игрок" {
 		t.Fatalf("expected fallback russian name, got %s", entity.HomeTeamStat.PlayerStats[0].PlayerModel.FullName)
 	}
-	if entity.HomeTeamStat.PlayerStats[1].PlayerExternalId != "" {
-		t.Fatalf("expected zero-value player for invalid date, got external id %s", entity.HomeTeamStat.PlayerStats[1].PlayerExternalId)
+	if entity.HomeTeamStat.PlayerStats[1].PlayerExternalId != "11" {
+		t.Fatalf("expected player with missing birth date, got external id %s", entity.HomeTeamStat.PlayerStats[1].PlayerExternalId)
 	}
 
 	if entity.AwayTeamStat.TeamModel.Name != "Away Team" {

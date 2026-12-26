@@ -1,6 +1,7 @@
 package service
 
 import (
+	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/tournament_poll_logs"
 	"IMP/app/internal/core/tournaments"
 	"IMP/app/internal/infra/config"
@@ -63,9 +64,9 @@ func (t TournamentsOrchestrator) ProcessAll(from, to time.Time) error {
 	return nil
 }
 
-// ProcessTournament
-// Processes a single tournament for a given period and records the result in poll logs
-func (t TournamentsOrchestrator) ProcessTournament(tournament tournaments.TournamentModel, from, to time.Time, nextPollAt *time.Time) error {
+// ProcessTournament записывает результат опроса. Для ручного запуска передайте manual=true,
+// даже если время следующего опроса не задано и у плановой проверки.
+func (t TournamentsOrchestrator) ProcessTournament(tournament tournaments.TournamentModel, from, to time.Time, nextPollAt *time.Time, manual bool) error {
 	pollStartAt := time.Now()
 
 	var params *map[string]interface{}
@@ -78,15 +79,27 @@ func (t TournamentsOrchestrator) ProcessTournament(tournament tournaments.Tourna
 		}
 	}
 
-	statsProvider, err := providers.NewProvider(tournament.Provider.ProviderName, tournament.Provider.ExternalId, params, t.providersCfg)
+	searchFrom := from.Add(-24 * time.Hour)
+	if manual && tournament.Provider.ProviderName == providers.Sportoteka {
+		searchFrom = from
+	}
+	options := ports.PollOptions{Manual: manual, OnSkippedGame: func(scope string, game games.GameStatEntity, reason string) {
+		warnSkippedGame(tournament, searchFrom, to, scope, game, reason, false, nil)
+	}}
+	if manual {
+		options.OnSkippedDate = func(day time.Time) {
+			if !day.Before(from.UTC().Truncate(24*time.Hour)) && !day.After(to) {
+				compositelogger.Warn("API NBA date skipped", map[string]any{"scope": providers.ApiNba, "tournamentId": tournament.Id, "tournamentName": tournament.Name, "dateUTC": day.UTC().Format(time.DateOnly), "reason": "48-hour limit"})
+			}
+		}
+	}
+	statsProvider, err := providers.NewProvider(tournament.Provider.ProviderName, tournament.Provider.ExternalId, params, t.providersCfg, options)
 	if err != nil {
 		return fmt.Errorf("error while creating stats provider for tournament %d: %w", tournament.Id, err)
 	}
 
 	processor := NewTournamentProcessor(statsProvider, t.persistenceService, t.playersRepo, t.teamsRepo, t.gamesRepo, t.aggregator, tournament)
 
-	// UNIVERSAL LOOKBACK: Always look back 24 hours to catch late confirmations/transitions
-	searchFrom := from.Add(-24 * time.Hour)
 	savedGamesCount, processErr := processor.ProcessByPeriod(searchFrom, to)
 
 	// LOGGING: Record results to database
@@ -141,11 +154,11 @@ func (t TournamentsOrchestrator) processTournamentsByPeriod(activeTournaments []
 		go func(tournament tournaments.TournamentModel) {
 			defer tournamentsGroup.Done()
 
-			err := t.ProcessTournament(tournament, from, to, nil)
+			err := t.ProcessTournament(tournament, from, to, nil, true)
 			if err != nil {
 				compositelogger.Error("Error while processing tournament", map[string]interface{}{
-					"error":      err,
-					"tournament": tournament,
+					"error":        err,
+					"tournamentId": tournament.Id,
 				})
 			}
 		}(tournament)

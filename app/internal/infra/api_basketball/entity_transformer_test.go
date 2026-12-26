@@ -1,6 +1,8 @@
 package api_basketball
 
 import (
+	"IMP/app/internal/infra/calendar"
+
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/teams"
 	"encoding/json"
@@ -16,7 +18,7 @@ func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
 
 	inputGame := GameEntity{
 		Id:   454569,
-		Date: time.Date(2026, 4, 12, 19, 15, 0, 0, time.UTC),
+		Date: calendar.GameTime(time.Date(2026, 4, 12, 19, 15, 0, 0, time.UTC)),
 		Teams: Teams{
 			Home: Team{
 				Id:   687,
@@ -71,7 +73,8 @@ func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {
 		},
 	}
 
-	gameEntity := &games.GameStatEntity{
+	response.Response[0].Game.Id = 7
+	gameEntity := &games.GameStatEntity{ExternalGameId: "7",
 		HomeTeamStat: teams.TeamStatEntity{},
 		AwayTeamStat: teams.TeamStatEntity{},
 	}

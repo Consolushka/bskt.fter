@@ -1,0 +1,106 @@
+{
+  "status": "Ok",
+  "result": {
+    "game": {
+      "id": 1071200,
+      "gameStatus": "ResultConfirmed",
+      "scheduledTime": "2026-06-04T20:40:00+03:00",
+      "hasTime": true,
+      "score1": 47,
+      "score2": 70,
+      "compTeam1Id": 614116,
+      "compTeam2Id": 614114,
+      "periods": 4
+    },
+    "team1": {
+      "teamId": 38116,
+      "id": 614116
+    },
+    "team2": {
+      "teamId": 20675,
+      "id": 614114
+    },
+    "teams": [
+      {
+        "teamNumber": 0,
+        "teamId": 0,
+        "starts": [
+          {
+            "teamNumber": 0,
+            "startRole": "Referee"
+          }
+        ]
+      },
+      {
+        "teamNumber": 1,
+        "teamId": 38116,
+        "total": {
+          "points": 47
+        },
+        "starts": [
+          {
+            "teamNumber": 1,
+            "startRole": "Team"
+          },
+          {
+            "teamNumber": 1,
+            "startRole": "Player",
+            "personId": 1,
+            "firstName": "Player",
+            "lastName": "Test 1",
+            "birthday": "2000-01-01T00:00:00",
+            "stats": {
+              "points": 17
+            }
+          },
+          {
+            "teamNumber": 1,
+            "startRole": "Coach",
+            "personId": 1,
+            "firstName": "Player",
+            "lastName": "Test 1",
+            "birthday": "2000-01-01T00:00:00",
+            "stats": {
+              "points": 0
+            }
+          }
+        ]
+      },
+      {
+        "teamNumber": 2,
+        "teamId": 20675,
+        "total": {
+          "points": 70
+        },
+        "starts": [
+          {
+            "teamNumber": 2,
+            "startRole": "Team"
+          },
+          {
+            "teamNumber": 2,
+            "startRole": "Player",
+            "personId": 2,
+            "firstName": "Player",
+            "lastName": "Test 2",
+            "birthday": "2000-01-01T00:00:00",
+            "stats": {
+              "points": 18
+            }
+          },
+          {
+            "teamNumber": 2,
+            "startRole": "Coach",
+            "personId": 2,
+            "firstName": "Player",
+            "lastName": "Test 2",
+            "birthday": "2000-01-01T00:00:00",
+            "stats": {
+              "points": 0
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
