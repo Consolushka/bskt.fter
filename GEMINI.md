@@ -26,6 +26,7 @@ This project, named **IMP**, is a Go-based service designed to collect basketbal
 *   **Testing:** Testify, GoMock
 *   **Rate Limiting:** golang.org/x/time/rate
 *   **Migrations:** Goose
+    *   ARG-3 adds three empty tables. `player_external_ids` maps each `(scope, external_id)` to one player. `distinct_players` stores confirmed pairs of different people with the smaller ID first. `game_sources` tracks one source per game and enforces uniqueness of `(tournament_id, scope, external_id)`. The existing player and game keys stay unchanged.
 *   **Linting:** golangci-lint
 
 ## Building and Running
