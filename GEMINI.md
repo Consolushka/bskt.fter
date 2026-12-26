@@ -86,6 +86,12 @@ The project uses a `Makefile` for common tasks:
 
 The `app/cmd/players` CLI reads only database settings. It validates IDs before connecting. The `PlayerReviewRepo` port handles distinct pairs, verified links and merges. A merge previews a read-only snapshot by default. With `--apply`, lock both players and their direct neighbors in ascending ID order, then recheck the full plan. Restart the transaction if a new neighbor needs a lock. Reject a direct distinct mark, overlapping stats for one game and team, loss of a known date or missing date confirmations. Move stats, links and marks before deleting the source player in the same transaction. No webhook is emitted.
 
+### Duplicate detection
+
+`service.PlayerReport` reads players, distinct pairs, team history and last games in a single read-only, repeatable-read transaction. The detector considers name equality, initials and reversed two-word names. A one-letter typo or a shared team requires the same known birth date. Exclude reviewed pairs before counting. For the last game, exclude deleted tournaments before ranking by scheduled time and game ID descending, then team ID ascending. Include zero minutes and games without a source.
+
+`Daily` only loads last games for 1–50 pairs. `Full` streams the results in ID order after the transaction closes, using a second pass in memory. An error reading or closing the snapshot prevents any output.
+
 ## Directory Structure Highlights
 
 *   `app/cmd/`: Entry points for the application.
