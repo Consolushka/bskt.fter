@@ -93,6 +93,12 @@ The `app/cmd/players` CLI reads only database settings. It validates IDs before 
 
 `Daily` only loads last games for 1–50 pairs. `Full` streams the results in ID order after the transaction closes, using a second pass in memory. An error reading or closing the snapshot prevents any output.
 
+### Player report delivery
+
+Each scheduler process checks all players on startup and every 24 hours, even with no active tournaments. Recover from panics on each run. Send no warning for zero pairs, all details for 1–50 pairs, and a single count with the limit and the command `players report --stdout` above 50. The CLI runs a fresh query and streams all pairs without Telegram formatting.
+
+Use `providers.NewGameStatsSource(scope)` for last games and incomplete roster warnings. Keep `GameStatsSource` limited to `GameStatsEndpoint`. Use `http.Endpoint.RequiresKey()` to label protected URLs without loading credentials or constructing clients. For `composite_logger.Warn`, keep only the pair count in context. Limit each numbered part to 3500 UTF-16 units, keep dates with URLs and wait four seconds between parts. Escape only parentheses and backslashes in addition to the logger’s own escaping. Test with a fake sender.
+
 ## Directory Structure Highlights
 
 *   `app/cmd/`: Entry points for the application.

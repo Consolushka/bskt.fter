@@ -164,6 +164,7 @@ func TestProcessorSkipsOnlyInvalidGame(t *testing.T) {
 				require.Equal(t, value, skipped[0][key])
 			}
 			if stage == "missing home" {
+				require.Len(t, rec.entries("Game skipped\nhttps://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=4"), 1)
 				require.Equal(t, 0, skipped[0]["homePlayers"])
 				require.Equal(t, 1, skipped[0]["awayPlayers"])
 			}
@@ -241,6 +242,9 @@ func (r *warningsRecorder) record(msg string, ctx map[string]interface{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.byMessage[msg] = append(r.byMessage[msg], ctx)
+	if title, _, ok := strings.Cut(msg, "\n"); ok {
+		r.byMessage[title] = append(r.byMessage[title], ctx)
+	}
 }
 
 func (r *warningsRecorder) entries(msg string) []map[string]interface{} {
@@ -697,7 +701,9 @@ func TestPartialCounts(t *testing.T) {
 	game.HomeTeamStat.PlayerStats = []players.PlayerStatisticEntity{}
 	game.AwayTeamStat.PlayerStats = nil
 	warnSkippedGame(teamsTournament, time.Time{}, time.Time{}, "SPORTOTEKA", game, "missing stats", false, nil)
-	warnings := rec.entries("Game skipped")
+	warnings := rec.entries("Game skipped\nhttps://basket.sportoteka.org/api/abc/games/game?id=4&lang=en")
+	warnSkippedGame(teamsTournament, time.Time{}, time.Time{}, "API_BASKETBALL", game, "missing stats", true, nil)
+	require.Len(t, rec.entries("Game skipped\nAPI key required\nhttps://v1.basketball.api-sports.io/games/statistics/players?id=4"), 1)
 	require.Len(t, warnings, 1)
 	require.Equal(t, 0, warnings[0]["homePlayers"])
 	require.Equal(t, "unknown", warnings[0]["awayPlayers"])

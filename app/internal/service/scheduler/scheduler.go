@@ -20,7 +20,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// Scheduler запускает опрос турниров и отдельную суточную проверку игроков.
 type Scheduler struct {
+	report          playerReportWorker
 	pollInterval    time.Duration
 	staggerInterval time.Duration
 	refreshInterval time.Duration
@@ -33,6 +35,7 @@ type Scheduler struct {
 	tournamentsRepo ports.TournamentsRepo
 }
 
+// NewScheduler подключает опрос турниров и проверку игроков к общей базе.
 func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 	tournamentsRepo := tournaments_repo.NewGormRepo(db)
 	gamesRepo := games_repo.NewGormRepo(db)
@@ -53,6 +56,10 @@ func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 	)
 
 	return &Scheduler{
+		report: playerReportWorker{
+			read: service.NewPlayerReport(playersRepo).Daily,
+			warn: composite_logger.Warn,
+		},
 		pollInterval:    time.Duration(cfg.Scheduler.PollInterval) * time.Minute,
 		staggerInterval: time.Duration(cfg.Scheduler.StaggerInterval) * time.Minute,
 		refreshInterval: time.Duration(cfg.Scheduler.RefreshInterval) * time.Minute,
@@ -63,31 +70,42 @@ func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 	}
 }
 
+// Handle создаёт планировщик и запускает его до завершения процесса.
 func Handle(db *gorm.DB, cfg *config.Config) {
 	s := NewScheduler(db, cfg)
 	s.Run()
 }
 
+// Run запускает проверку игроков даже при отсутствии активных турниров.
 func (s *Scheduler) Run() {
+	s.run(context.Background())
+}
+
+func (s *Scheduler) run(ctx context.Context) {
 	composite_logger.Info("Scheduler starting", map[string]interface{}{
 		"pollInterval":    s.pollInterval.String(),
 		"staggerInterval": s.staggerInterval.String(),
 		"refreshInterval": s.refreshInterval.String(),
 	})
 
-	// Initial refresh
-	s.refreshTournaments()
+	go s.report.run(ctx)
+	s.refreshTournaments(ctx)
 
 	// Periodic refresh
 	ticker := time.NewTicker(s.refreshInterval)
 	defer ticker.Stop()
 
-	for range ticker.C {
-		s.refreshTournaments()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.refreshTournaments(ctx)
+		}
 	}
 }
 
-func (s *Scheduler) refreshTournaments() {
+func (s *Scheduler) refreshTournaments(parent context.Context) {
 	activeTournaments, err := s.tournamentsRepo.ListActive()
 	if err != nil {
 		composite_logger.Error("Couldn't fetch active tournaments", map[string]interface{}{
@@ -119,7 +137,7 @@ func (s *Scheduler) refreshTournaments() {
 	newWorkersCount := 0
 	for _, t := range activeTournaments {
 		if _, ok := s.workers[t.Id]; !ok {
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(parent)
 			s.workers[t.Id] = cancel
 
 			delay := time.Duration(newWorkersCount) * s.staggerInterval

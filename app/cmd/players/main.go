@@ -6,23 +6,36 @@ import (
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/config"
 	"IMP/app/internal/ports"
+	"IMP/app/internal/service"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ilyakaznacheev/cleanenv"
 )
 
+type repository interface {
+	ports.PlayerReviewRepo
+	ports.PlayerReportRepo
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "report" {
+		// Закрытый канал вывода должен дать ошибку записи и код 1.
+		signal.Ignore(syscall.SIGPIPE)
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, openRepo))
 }
 
-func openRepo() (ports.PlayerReviewRepo, error) {
+func openRepo() (repository, error) {
 	var cfg config.DatabaseConfig
 	if err := cleanenv.ReadEnv(&cfg); err != nil {
 		return nil, fmt.Errorf("read database settings: %w", err)
@@ -34,10 +47,11 @@ func openRepo() (ports.PlayerReviewRepo, error) {
 	return players_repo.NewGormRepo(db), nil
 }
 
-func run(args []string, out, stderr io.Writer, open func() (ports.PlayerReviewRepo, error)) int {
-	cmd := parse(args)
+func run(args []string, out, stderr io.Writer, open func() (repository, error)) int {
+	cmd := parse(args, out)
 	if cmd == nil {
 		_, _ = fmt.Fprintln(stderr, `Неверные аргументы. Используйте
+players report --stdout
 players distinct [--undo] ID ID
 players link --scope SOURCE --external-id ID --player ID
 players merge --keep ID --from ID [--apply [--confirm-source-date SOURCE/ID=YYYY-MM-DD ...]]`)
@@ -58,6 +72,9 @@ players merge --keep ID --from ID [--apply [--confirm-source-date SOURCE/ID=YYYY
 		}
 		return 1
 	}
+	if output == "" {
+		return 0
+	}
 	if _, err := io.WriteString(out, output); err != nil {
 		_, _ = fmt.Fprintln(stderr, "Не удалось вывести результат операции")
 		return 1
@@ -65,15 +82,29 @@ players merge --keep ID --from ID [--apply [--confirm-source-date SOURCE/ID=YYYY
 	return 0
 }
 
-type command func(ports.PlayerReviewRepo) (string, error)
+type command func(repository) (string, error)
 
-func parse(args []string) command {
+func parse(args []string, out io.Writer) command {
 	if len(args) == 0 {
 		return nil
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	switch args[0] {
+	case "report":
+		stdout := fs.Bool("stdout", false, "")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || !*stdout {
+			return nil
+		}
+		return func(repo repository) (string, error) {
+			err := service.NewPlayerReport(repo).Full(context.Background(), func(pair players.Duplicate) error {
+				return service.WritePlayerPair(out, pair)
+			})
+			if err != nil {
+				return "", fmt.Errorf("player report: %w", err)
+			}
+			return "", nil
+		}
 	case "distinct":
 		undo := fs.Bool("undo", false, "")
 		if fs.Parse(args[1:]) != nil || fs.NArg() != 2 {
@@ -83,7 +114,7 @@ func parse(args []string) command {
 		if err != nil {
 			return nil
 		}
-		return func(repo ports.PlayerReviewRepo) (string, error) {
+		return func(repo repository) (string, error) {
 			return "", repo.SetDistinct(pair.PlayerId1, pair.PlayerId2, !*undo)
 		}
 	case "link":
@@ -98,7 +129,7 @@ func parse(args []string) command {
 		if err != nil || local == 0 {
 			return nil
 		}
-		return func(repo ports.PlayerReviewRepo) (string, error) {
+		return func(repo repository) (string, error) {
 			return "", repo.LinkExternalId(scope, *id, local)
 		}
 	case "merge":
@@ -158,7 +189,7 @@ func parseMerge(fs *flag.FlagSet, args []string) command {
 	if _, err := players.NewDistinctPair(target, source); err != nil {
 		return nil
 	}
-	return func(repo ports.PlayerReviewRepo) (string, error) {
+	return func(repo repository) (string, error) {
 		if !*apply {
 			plan, err := repo.PreviewMerge(target, source)
 			if err != nil {

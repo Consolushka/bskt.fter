@@ -5,7 +5,10 @@ import (
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/ports"
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +22,7 @@ import (
 func TestInvalidArguments(t *testing.T) {
 	const merge = "merge --keep 1 --from 2 --apply --confirm-source-date "
 	for _, raw := range []string{
-		"", "other", "distinct 1", "distinct 0 1", "distinct -1 2", "distinct 1 1", "distinct 2 3 4",
+		"", "other", "report", "report --stdout=false", "report --stdout extra", "report --apply", "distinct 1", "distinct 0 1", "distinct -1 2", "distinct 1 1", "distinct 2 3 4",
 		"merge --keep 1", "merge --keep 1 --from 1", "merge --keep 2147483648 --from 2", "merge --keep 0x10 --from 2", "merge --keep 1 --from 2 3",
 		"merge --keep 1 --from 2 --confirm-source-date API_NBA/1=2000-01-01",
 		"merge --keep 1 --from 2 --from 3 --apply", "link --player 1 --scope ESPN_NBA --external-id 0 --external-id 7",
@@ -31,7 +34,7 @@ func TestInvalidArguments(t *testing.T) {
 		"link --scope API_NBA --player 3 --external-id=3 extra", "link --player 1 --scope ESPN_NBA --external-id=",
 	} {
 		var out, stderr bytes.Buffer
-		code := run(strings.Fields(raw), &out, &stderr, func() (ports.PlayerReviewRepo, error) {
+		code := run(strings.Fields(raw), &out, &stderr, func() (repository, error) {
 			t.Fatalf("unexpected connection for %q", raw)
 			return nil, errors.New("unexpected connection")
 		})
@@ -46,9 +49,9 @@ func TestFailures(t *testing.T) {
 	repo := players_repo.NewMockPlayerReviewRepo(gomock.NewController(t))
 	failure := errors.New("password=secret")
 	repo.EXPECT().PreviewMerge(uint(2), uint(1)).Return(players.MergePlan{Stats: 7}, failure)
-	for _, open := range []func() (ports.PlayerReviewRepo, error){
-		func() (ports.PlayerReviewRepo, error) { return nil, failure },
-		func() (ports.PlayerReviewRepo, error) { return repo, nil },
+	for _, open := range []func() (repository, error){
+		func() (repository, error) { return nil, failure },
+		func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil },
 	} {
 		var out, stderr bytes.Buffer
 		code := run(strings.Fields("merge --from 1 --keep 2"), &out, &stderr, open)
@@ -76,7 +79,7 @@ func TestCommands(t *testing.T) {
 		"merge --keep 42 --from 17 --apply --confirm-source-date ESPN_NBA/00123=2000-01-02 --confirm-source-date INFOBASKET:Reg/123=2000-01-02",
 	} {
 		var out, stderr bytes.Buffer
-		code := run(strings.Fields(raw), &out, &stderr, func() (ports.PlayerReviewRepo, error) { return repo, nil })
+		code := run(strings.Fields(raw), &out, &stderr, func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil })
 		require.Equal(t, 0, code, raw)
 		assert.Empty(t, stderr.String())
 		if strings.HasPrefix(raw, "merge") {
@@ -85,7 +88,7 @@ func TestCommands(t *testing.T) {
 		}
 	}
 	var out, stderr bytes.Buffer
-	code := run(strings.Fields("merge --keep 42 --from 17 --apply"), &out, &stderr, func() (ports.PlayerReviewRepo, error) { return repo, nil })
+	code := run(strings.Fields("merge --keep 42 --from 17 --apply"), &out, &stderr, func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil })
 	assert.Equal(t, 1, code)
 	assert.Empty(t, out.String())
 	assert.Contains(t, stderr.String(), players.ErrPlayerNotFound.Error())
@@ -111,11 +114,66 @@ func TestPreview(t *testing.T) {
 		{"неизвестна", "направление", "уточните дату у --keep"},
 	} {
 		var out, stderr bytes.Buffer
-		code := run(strings.Fields("merge --keep 42 --from 17"), &out, &stderr, func() (ports.PlayerReviewRepo, error) { return repo, nil })
+		code := run(strings.Fields("merge --keep 42 --from 17"), &out, &stderr, func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil })
 		require.Equal(t, 0, code)
 		assert.Empty(t, stderr.String())
 		for _, text := range expected {
 			assert.Contains(t, out.String(), text)
 		}
 	}
+}
+
+// TestReport проверяет полный вывод всех 51 пар и остановку при первой ошибке записи.
+func TestReport(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	repo := players_repo.NewMockPlayerReportRepo(ctrl)
+	reader := players_repo.NewMockReportReader(ctrl)
+	open := func() (repository, error) { return testRepo{PlayerReportRepo: repo}, nil }
+	var rows []players.PlayerModel
+	var excluded []players.PlayerPair
+	for i := uint(1); i <= 11; i++ {
+		rows = append(rows, players.PlayerModel{Id: i, FullName: "Саша (А)"})
+		if i >= 2 && i <= 5 {
+			excluded = append(excluded, players.PlayerPair{PlayerId1: 1, PlayerId2: i})
+		}
+	}
+	repo.EXPECT().WithSnapshot(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, read func(ports.ReportReader) error) error {
+		return read(reader)
+	}).Times(2)
+	reader.EXPECT().ListPlayers().Return(rows, nil).Times(2)
+	reader.EXPECT().ListDistinct().Return(excluded, nil).Times(2)
+	reader.EXPECT().ListTeams().Return(nil, nil).Times(2)
+	reader.EXPECT().ListLastGames(gomock.Any()).Return(map[uint]players.LastGame{1: {Scope: "API_NBA", ExternalId: "123"}}, nil).Times(2)
+	var out, stderr bytes.Buffer
+	args := []string{"report", "--stdout"}
+	require.Equal(t, 0, run(args, &out, &stderr, open))
+	require.Empty(t, stderr.String())
+	require.Equal(t, 6, strings.Count(out.String(), "API key required\nhttps://v2.nba.api-sports.io/players/statistics?game=123"))
+	var names []string
+	for i := 1; i < 11; i++ {
+		for j := i + 1; j <= 11; j++ {
+			if i != 1 || j > 5 {
+				names = append(names, fmt.Sprintf("#%d Саша (А) · unknown", i), fmt.Sprintf("#%d Саша (А) · unknown", j))
+			}
+		}
+	}
+	var actual []string
+	for line := range strings.SplitSeq(out.String(), "\n") {
+		if strings.HasPrefix(line, "#") {
+			actual = append(actual, line)
+		}
+	}
+	require.Equal(t, names, actual)
+	require.Equal(t, 51, strings.Count(out.String(), "Matched — name"))
+	require.NotContains(t, out.String(), "Possible duplicate players")
+	r, w := io.Pipe()
+	require.NoError(t, r.Close())
+	require.Equal(t, 1, run(args, w, &stderr, open))
+	require.NoError(t, w.Close())
+	require.NotEmpty(t, stderr.String())
+}
+
+type testRepo struct {
+	ports.PlayerReviewRepo
+	ports.PlayerReportRepo
 }

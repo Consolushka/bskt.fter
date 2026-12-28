@@ -346,6 +346,8 @@ func warnSkippedGame(tournament tournaments.TournamentModel, from, to time.Time,
 		fields["playerIds"] = conflict.PlayerIDs
 		fields["externalPlayerIds"] = conflict.ExternalIDs
 		fields["reason"] = conflict.Reason
+	} else if !known || len(game.HomeTeamStat.PlayerStats) == 0 || len(game.AwayTeamStat.PlayerStats) == 0 {
+		message += "\n" + sourceLink(scope, game.ExternalGameId, true)
 	}
 	composite_logger.Warn(message, fields)
 }
