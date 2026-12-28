@@ -193,6 +193,8 @@ go run ./app/cmd/create-tournament \
 
 ## 7. Тесты
 
+Для проверки импорта, блокировок и отката используй отдельную локальную PostgreSQL. Задай `ARGUS_TEST_POSTGRES_DSN` для базы с префиксом `argus_test_` на `127.0.0.1` и добавь Goose в `PATH`. В каждом сценарии применяй миграции в отдельной схеме и удаляй только её. Без DSN пропускай только этот набор. См. [подготовку базы и команду запуска](docs/runbooks/postgres-tests.md).
+
 - **Репозитории (GORM)** — SQLite in-memory через `app/pkg/dbtest`. Паттерн: `testify/suite`, БД и миграции поднимаются один раз в `SetupSuite`; каждый тест — внутри транзакции (`db.Begin()` в `SetupTest`, `Rollback()` в `TearDownTest`); репозиторий инициализируется транзакционным объектом (`s.tx`).
 - **Провайдеры** — unit-тесты с `MockClientInterface`: успешный маппинг, фильтрация игр по статусу, ошибки API на этапах листинга/деталей, работа с кешем.
 - Для проверки ошибок — **`s.Require().NoError(err)`**, не `s.NoError` (правило `testifylint: require-error`).

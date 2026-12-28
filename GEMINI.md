@@ -70,6 +70,7 @@ The project uses a `Makefile` for common tasks:
     *   Receiver names in GORM adapters should be `g`.
 *   **Resilience:** All long-running goroutines (scheduler workers) MUST use `defer composite_logger.Recover(ctx)` to handle panics.
 *   **Testing Strategy:** 
+    *   Run import, locking and rollback tests on a dedicated PostgreSQL database on `127.0.0.1` with a name starting with `argus_test_`. Set `ARGUS_TEST_POSTGRES_DSN` and put Goose on `PATH`. Apply migrations in a separate schema per scenario. Remove only that schema. Skip this suite when the DSN is absent. See the [PostgreSQL test runbook](docs/runbooks/postgres-tests.md).
     *   Use SQLite in-memory for repository testing (`app/pkg/dbtest`).
     *   Follow transactional pattern (`Begin`/`Rollback`) in `testify/suite` for isolation and speed.
     *   All Stats Providers MUST be covered by unit tests using `MockClientInterface`.
