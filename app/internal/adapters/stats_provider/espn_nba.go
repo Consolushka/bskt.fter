@@ -1,6 +1,7 @@
 package stats_provider
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/espn"
@@ -72,7 +73,7 @@ func (a EspnNbaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time) (
 
 // EnrichGameStats проверяет протокол и сверяет итог при наличии обеих сторон.
 func (a EspnNbaStatsProviderAdapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
-	if ok, _ := players.ValidateExternalID("ESPN_NBA", game.ExternalGameId); !ok {
+	if ok, _ := externalid.ESPN(game.ExternalGameId); !ok {
 		return game, errors.New("invalid ESPN game ID")
 	}
 
@@ -100,7 +101,7 @@ func (a EspnNbaStatsProviderAdapter) EnrichGameStats(game games.GameStatEntity) 
 
 // GetPlayerBio проверяет номер карточки перед чтением имени и даты рождения.
 func (a EspnNbaStatsProviderAdapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
-	if ok, _ := players.ValidateExternalID("ESPN_NBA", id); !ok {
+	if ok, _ := externalid.ESPN(id); !ok {
 		return players.PlayerBioEntity{}, errors.New("invalid ESPN player ID")
 	}
 	resp, err := a.client.Athlete(id)

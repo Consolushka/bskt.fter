@@ -1,6 +1,7 @@
 package service
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
@@ -116,7 +117,7 @@ func findPlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint,
 				stat: input.GameTeamPlayerStatModel,
 			}
 			row.stat.GameId, row.stat.TeamId = gameID, side.TeamModel.Id
-			if present, _ := players.ValidateExternalID(scope, input.PlayerExternalId); present {
+			if present, _ := externalid.Validate(scope, input.PlayerExternalId); present {
 				row.external = input.PlayerExternalId
 			}
 			match, ok := linked[row.external]

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
@@ -283,7 +284,7 @@ func (t TournamentProcessor) ensurePlayerBio(row *players.PlayerStatisticEntity)
 	id := row.PlayerExternalId
 	player := &row.PlayerModel
 	player.FullName = strings.TrimSpace(player.FullName)
-	present, _ := players.ValidateExternalID(t.teamIdScope, id)
+	present, _ := externalid.Validate(t.teamIdScope, id)
 	if present && providers.NeedsBio(t.tournament.Provider.ProviderName, *player) {
 		bio, err := t.statsProvider.GetPlayerBio(id)
 		if err != nil {

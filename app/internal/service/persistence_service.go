@@ -1,8 +1,8 @@
 package service
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
-	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
 	"IMP/app/internal/ports"
 	"errors"
@@ -80,7 +80,7 @@ func validateGame(game games.GameStatEntity, scope string) error {
 	if game.GameModel.ScheduledAt.IsZero() {
 		return errors.New("missing game start time")
 	}
-	if ok, err := players.ValidateExternalID(scope, game.ExternalGameId); err != nil || !ok {
+	if ok, err := externalid.Validate(scope, game.ExternalGameId); err != nil || !ok {
 		return errors.New("invalid game ID or source")
 	}
 	return nil
@@ -95,7 +95,7 @@ func rosterIDs(game games.GameStatEntity, scope string) ([]string, error) {
 		}
 		for _, row := range side.PlayerStats {
 			id := row.PlayerExternalId
-			present, err := players.ValidateExternalID(scope, id)
+			present, err := externalid.Validate(scope, id)
 			if err != nil {
 				return nil, fmt.Errorf("invalid player ID: %w", err)
 			}

@@ -1,6 +1,7 @@
 package stats_provider
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/api_nba"
@@ -24,9 +25,9 @@ type ApiNbaStatsProviderAdapter struct {
 
 // GetPlayerBio выбирает единственную карточку с запрошенным номером.
 func (a ApiNbaStatsProviderAdapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
-	intId, err := numericID(id)
+	intId, err := externalid.Numeric(id)
 	if err != nil {
-		return players.PlayerBioEntity{}, err
+		return players.PlayerBioEntity{}, fmt.Errorf("player: %w", err)
 	}
 	response, err := a.client.PlayerInfo(intId, "", 0, 0, "", "")
 	if err != nil {
@@ -97,9 +98,9 @@ func (a ApiNbaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time) ([
 
 // EnrichGameStats запрашивает строки игроков и сверяет их с игрой календаря.
 func (a ApiNbaStatsProviderAdapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
-	gameId, err := numericID(game.ExternalGameId)
+	gameId, err := externalid.Numeric(game.ExternalGameId)
 	if err != nil {
-		return games.GameStatEntity{}, err
+		return games.GameStatEntity{}, fmt.Errorf("game: %w", err)
 	}
 	playerStatsResponse, err := a.client.PlayersStatistics(0, gameId, 0, "")
 	if err != nil {

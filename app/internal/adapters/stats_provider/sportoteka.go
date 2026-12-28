@@ -1,6 +1,7 @@
 package stats_provider
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/calendar"
@@ -96,8 +97,10 @@ func (s SportotekaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time
 
 // EnrichGameStats возвращает уже загруженный вместе с календарём протокол.
 func (s SportotekaStatsProviderAdapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
-	_, err := numericID(game.ExternalGameId)
-	return game, err
+	if _, err := externalid.Numeric(game.ExternalGameId); err != nil {
+		return game, fmt.Errorf("game: %w", err)
+	}
+	return game, nil
 }
 
 var _ ports.StatsProvider = (*SportotekaStatsProviderAdapter)(nil)

@@ -2,9 +2,8 @@
 package calendar
 
 import (
-	"IMP/app/internal/core/players"
+	"IMP/app/internal/core/externalid"
 	"encoding/json"
-	"strconv"
 )
 
 // GameID хранит положительный номер игры числового источника.
@@ -16,7 +15,7 @@ type EventID string
 // UnmarshalJSON обнуляет недопустимый номер, не прерывая чтение остальных игр.
 func (id *GameID) UnmarshalJSON(data []byte) error {
 	*id = 0
-	if value, err := strconv.Atoi(string(data)); err == nil && value > 0 {
+	if value, err := externalid.Numeric(string(data)); err == nil {
 		*id = GameID(value)
 	}
 	return nil
@@ -27,7 +26,7 @@ func (id *EventID) UnmarshalJSON(data []byte) error {
 	*id = ""
 	var value string
 	if json.Unmarshal(data, &value) == nil {
-		if ok, _ := players.ValidateExternalID("ESPN_NBA", value); ok {
+		if ok, _ := externalid.ESPN(value); ok {
 			*id = EventID(value)
 		}
 	}

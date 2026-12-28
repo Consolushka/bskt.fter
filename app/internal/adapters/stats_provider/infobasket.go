@@ -2,6 +2,7 @@ package stats_provider
 
 import (
 	"IMP/app/internal/adapters/cached_remote_resource"
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/calendar"
@@ -42,8 +43,10 @@ func (i InfobasketStatsProviderAdapter) GetPlayerBio(string) (players.PlayerBioE
 
 // EnrichGameStats возвращает протокол, полученный при чтении расписания.
 func (i InfobasketStatsProviderAdapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
-	_, err := numericID(game.ExternalGameId)
-	return game, err
+	if _, err := externalid.Numeric(game.ExternalGameId); err != nil {
+		return game, fmt.Errorf("game: %w", err)
+	}
+	return game, nil
 }
 
 // GetGamesStatsByPeriod при ручном запуске обходит кеш. Для уточнения переносов нужен один свежий календарь на проход.

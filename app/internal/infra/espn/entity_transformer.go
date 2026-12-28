@@ -1,6 +1,7 @@
 package espn
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
@@ -68,7 +69,7 @@ func (e EntityTransformer) TransformEvent(event EventEntity) (games.GameStatEnti
 	}
 	game.GameModel.ScheduledAt = scheduledAt
 	// Без id игра прошла бы мимо обогащения и сохранилась бы без игроков — навсегда.
-	if ok, _ := players.ValidateExternalID("ESPN_NBA", string(event.Id)); !ok {
+	if ok, _ := externalid.ESPN(string(event.Id)); !ok {
 		return game, false, errors.New("event without id")
 	}
 	homeScore, err := strconv.Atoi(home.Score)

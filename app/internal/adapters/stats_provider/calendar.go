@@ -1,11 +1,9 @@
 package stats_provider
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
-	"IMP/app/internal/core/players"
 	"IMP/app/internal/ports"
-	"errors"
-	"strconv"
 )
 
 // Копии собираем до запроса протокола. Порядок первых появлений игр сохраняется.
@@ -21,7 +19,7 @@ func uniqueGames(entries []calendarEntry, scope string, options ports.PollOption
 	for _, entry := range entries {
 		game := entry.game
 		id := game.ExternalGameId
-		if ok, _ := players.ValidateExternalID(scope, id); !ok {
+		if ok, _ := externalid.Validate(scope, id); !ok {
 			skip(options, scope, game, "invalid game ID")
 			continue
 		}
@@ -61,12 +59,4 @@ func skip(options ports.PollOptions, scope string, game games.GameStatEntity, re
 	if options.OnSkippedGame != nil {
 		options.OnSkippedGame(scope, game, reason)
 	}
-}
-
-func numericID(id string) (int, error) {
-	n, err := strconv.Atoi(id)
-	if err != nil || n <= 0 || strconv.Itoa(n) != id {
-		return 0, errors.New("invalid numeric ID")
-	}
-	return n, nil
 }
