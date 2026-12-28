@@ -3,16 +3,10 @@ package infobasket
 import (
 	"IMP/app/pkg/http"
 	"context"
-	"fmt"
+	"errors"
 	"time"
 
 	"golang.org/x/time/rate"
-)
-
-const (
-	boxScoreEndpointPattern  = "/Widget/GetOnline/%v?format=json&lang=ru"
-	teamGamesEndpointPattern = "/Widget/TeamGames/%v?format=json"
-	scheduleEndpointPattern  = "/Comp/GetCalendar/?comps=%v&format=json"
 )
 
 type ClientInterface interface {
@@ -20,24 +14,33 @@ type ClientInterface interface {
 	ScheduledGames(compId int) ([]GameScheduleDto, error)
 }
 
+// Client получает данные Infobasket с ограничением частоты запросов.
 type Client struct {
-	baseUrl string
+	// Endpoints задаёт адреса запросов к источнику.
+	Endpoints
 	limiter *rate.Limiter
 }
 
+// BoxScore загружает протокол матча по номеру игры.
 func (c *Client) BoxScore(gameId string) (GameBoxScoreResponse, error) {
+	endpoint, ok := c.GameStatsEndpoint(gameId)
+	if !ok {
+		return GameBoxScoreResponse{}, errors.New("invalid game ID")
+	}
 	_ = c.limiter.Wait(context.Background())
-	return http.Get[GameBoxScoreResponse](c.baseUrl+fmt.Sprintf(boxScoreEndpointPattern, gameId), nil)
+	return http.Get[GameBoxScoreResponse](endpoint.URL, nil)
 }
 
+// ScheduledGames загружает календарь соревнования.
 func (c *Client) ScheduledGames(compId int) ([]GameScheduleDto, error) {
 	_ = c.limiter.Wait(context.Background())
-	return http.Get[[]GameScheduleDto](c.baseUrl+fmt.Sprintf(scheduleEndpointPattern, compId), nil)
+	return http.Get[[]GameScheduleDto](c.Endpoints.ScheduledGames(compId).URL, nil)
 }
 
-func NewInfobasketClient(leadHost string, rateLimit int) ClientInterface {
+// NewInfobasketClient принимает проверенный поддомен в нижнем регистре, общий с кешем расписания.
+func NewInfobasketClient(leadHost string, rateLimit int) *Client {
 	return &Client{
-		baseUrl: "https://" + leadHost + ".infobasket.su",
-		limiter: rate.NewLimiter(rate.Every(time.Minute/time.Duration(rateLimit)), 1),
+		Endpoints: endpoints(leadHost),
+		limiter:   rate.NewLimiter(rate.Every(time.Minute/time.Duration(rateLimit)), 1),
 	}
 }

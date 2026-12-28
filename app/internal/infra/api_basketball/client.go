@@ -3,8 +3,6 @@ package api_basketball
 import (
 	"IMP/app/pkg/http"
 	"context"
-	"net/url"
-	"strconv"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -18,134 +16,52 @@ type ClientInterface interface {
 	Leagues(leagueId int) (LeaguesResponse, error)
 }
 
+// Client получает данные API Basketball с ограничением частоты запросов.
 type Client struct {
-	baseUrl     string
-	token       string
-	baseHeaders map[string]string
-	limiter     *rate.Limiter
+	// Endpoints задаёт адреса запросов к источнику.
+	Endpoints
+	token   string
+	limiter *rate.Limiter
 }
 
-func NewClient(baseUrl string, token string, rateLimit int) ClientInterface {
+// NewClient создаёт клиент с указанным адресом API и ключом доступа.
+func NewClient(baseUrl string, token string, rateLimit int) *Client {
 	return &Client{
-		baseUrl: baseUrl,
-		token:   token,
-		baseHeaders: map[string]string{
-			"x-apisports-key": token,
-		},
-		limiter: rate.NewLimiter(rate.Every(time.Minute/time.Duration(rateLimit)), 1),
+		Endpoints: Endpoints{baseUrl: baseUrl},
+		token:     token,
+		limiter:   rate.NewLimiter(rate.Every(time.Minute/time.Duration(rateLimit)), 1),
 	}
 }
 
-func (c *Client) Games(id int, date string, leagueId string, season string, teamId string, timezone string) (GamesResponse, error) {
-	if c.limiter != nil {
-		_ = c.limiter.Wait(context.Background())
-	}
-
-	params := url.Values{}
-	if id != 0 {
-		params.Add("id", strconv.Itoa(id))
-	}
-	if date != "" {
-		params.Add("date", date)
-	}
-	if leagueId != "" {
-		params.Add("league", leagueId)
-	}
-	if season != "" {
-		params.Add("season", season)
-	}
-	if teamId != "" {
-		params.Add("team", teamId)
-	}
-	if timezone != "" {
-		params.Add("timezone", timezone)
-	}
-
-	query := ""
-	if len(params) > 0 {
-		query = "?" + params.Encode()
-	}
-
-	return http.Get[GamesResponse](c.baseUrl+"/games"+query, &c.baseHeaders)
+// Games загружает календарь игр с указанными фильтрами.
+func (c *Client) Games(id int, date, leagueId, season, teamId, timezone string) (GamesResponse, error) {
+	return get[GamesResponse](c, c.Endpoints.Games(id, date, leagueId, season, teamId, timezone))
 }
 
-func (c *Client) TeamStatistics(gameId int, teamId int) (TeamStatsResponse, error) {
-	if c.limiter != nil {
-		_ = c.limiter.Wait(context.Background())
-	}
-
-	params := url.Values{}
-	if gameId != 0 {
-		params.Add("id", strconv.Itoa(gameId))
-	}
-	if teamId != 0 {
-		params.Add("team", strconv.Itoa(teamId))
-	}
-
-	query := ""
-	if len(params) > 0 {
-		query = "?" + params.Encode()
-	}
-
-	return http.Get[TeamStatsResponse](c.baseUrl+"/games/statistics/teams"+query, &c.baseHeaders)
+// PlayersStatistics загружает статистику игроков с указанными фильтрами.
+func (c *Client) PlayersStatistics(gameId, teamId, playerId int) (PlayerStatsResponse, error) {
+	return get[PlayerStatsResponse](c, c.Endpoints.PlayersStatistics(gameId, teamId, playerId))
 }
 
-func (c *Client) PlayersStatistics(gameId int, teamId int, playerId int) (PlayerStatsResponse, error) {
-	if c.limiter != nil {
-		_ = c.limiter.Wait(context.Background())
-	}
-
-	params := url.Values{}
-	if gameId != 0 {
-		params.Add("id", strconv.Itoa(gameId))
-	}
-	if teamId != 0 {
-		params.Add("team", strconv.Itoa(teamId))
-	}
-	if playerId != 0 {
-		params.Add("player", strconv.Itoa(playerId))
-	}
-
-	query := ""
-	if len(params) > 0 {
-		query = "?" + params.Encode()
-	}
-
-	return http.Get[PlayerStatsResponse](c.baseUrl+"/games/statistics/players"+query, &c.baseHeaders)
-}
-
-func (c *Client) Leagues(leagueId int) (LeaguesResponse, error) {
-	if c.limiter != nil {
-		_ = c.limiter.Wait(context.Background())
-	}
-
-	params := url.Values{}
-	if leagueId != 0 {
-		params.Add("id", strconv.Itoa(leagueId))
-	}
-
-	query := ""
-	if len(params) > 0 {
-		query = "?" + params.Encode()
-	}
-
-	return http.Get[LeaguesResponse](c.baseUrl+"/leagues"+query, &c.baseHeaders)
-}
-
+// PlayerInfo загружает данные игроков с указанными фильтрами.
 func (c *Client) PlayerInfo(playerId int) (PlayerInfoResponse, error) {
+	return get[PlayerInfoResponse](c, c.Endpoints.PlayerInfo(playerId))
+}
+
+// TeamStatistics загружает командную статистику с указанными фильтрами.
+func (c *Client) TeamStatistics(gameId, teamId int) (TeamStatsResponse, error) {
+	return get[TeamStatsResponse](c, c.Endpoints.TeamStatistics(gameId, teamId))
+}
+
+// Leagues загружает данные лиг с указанными фильтрами.
+func (c *Client) Leagues(leagueId int) (LeaguesResponse, error) {
+	return get[LeaguesResponse](c, c.Endpoints.Leagues(leagueId))
+}
+
+func get[T any](c *Client, endpoint http.Endpoint) (T, error) {
 	if c.limiter != nil {
 		_ = c.limiter.Wait(context.Background())
 	}
-
-	params := url.Values{}
-	if playerId != 0 {
-		params.Add("id", strconv.Itoa(playerId))
-	}
-
-	query := ""
-	if len(params) > 0 {
-		query = "?" + params.Encode()
-	}
-
-	return http.Get[PlayerInfoResponse](c.baseUrl+"/players"+query, &c.baseHeaders)
+	headers := map[string]string{endpoint.APIKeyHeader: c.token}
+	return http.Get[T](endpoint.URL, &headers)
 }

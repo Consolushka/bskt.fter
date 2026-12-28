@@ -2,6 +2,7 @@ package providers
 
 import (
 	"IMP/app/internal/adapters/stats_provider"
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/api_basketball"
 	"IMP/app/internal/infra/api_nba"
@@ -10,6 +11,7 @@ import (
 	"IMP/app/internal/infra/infobasket"
 	"IMP/app/internal/infra/sportoteka"
 	"IMP/app/internal/ports"
+	"IMP/app/pkg/http"
 	"errors"
 	"fmt"
 	"strconv"
@@ -25,6 +27,12 @@ const (
 	Infobasket    = "INFOBASKET"
 	Sportoteka    = "SPORTOTEKA"
 )
+
+// GameStatsSource описывает запрос статистики матча без обращения к провайдеру.
+type GameStatsSource interface {
+	// GameStatsEndpoint возвращает адрес и имя заголовка для ключа. Неверный номер даёт false.
+	GameStatsEndpoint(externalID string) (http.Endpoint, bool)
+}
 
 // NeedsBio сообщает, может ли карточка дополнить данные протокола.
 func NeedsBio(name string, player players.PlayerModel) bool {
@@ -51,12 +59,12 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 		}
 
 		return stats_provider.NewApiBasketballStatsProviderAdapter(
-			api_basketball.NewClient("https://v1.basketball.api-sports.io", cfg.ApiSportApiKey, cfg.ApiBasketballRateLimit),
+			api_basketball.NewClient(api_basketball.BaseURL, cfg.ApiSportApiKey, cfg.ApiBasketballRateLimit),
 			leagueId, options,
 		), nil
 	case ApiNba:
 		return stats_provider.NewApiNbaStatsProviderAdapter(
-			api_nba.NewClient("https://v2.nba.api-sports.io", cfg.ApiSportApiKey, cfg.ApiNbaRateLimit), options,
+			api_nba.NewClient(api_nba.BaseURL, cfg.ApiSportApiKey, cfg.ApiNbaRateLimit), options,
 		), nil
 	case EspnNba:
 		adapter, err := stats_provider.NewEspnNbaStatsProviderAdapter(espn.NewClient(cfg.EspnRateLimit), options)
@@ -78,7 +86,7 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 			return nil, errors.New("params must be set")
 		}
 		host, _ := (*params)["leadHost"].(string)
-		leadHost, ok := players.InfobasketHost(host)
+		leadHost, ok := externalid.InfobasketHost(host)
 		if !ok {
 			return nil, errors.New("leadHost must be set")
 		}
@@ -109,4 +117,26 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 	}
 
 	return nil, errors.New("unknown provider: " + providerName)
+}
+
+// NewGameStatsSource выбирает адреса источника без создания клиента и чтения ключей.
+func NewGameStatsSource(scope string) (GameStatsSource, error) {
+	switch scope {
+	case EspnNba:
+		return espn.NewEndpoints(), nil
+	case ApiNba:
+		return api_nba.NewEndpoints(), nil
+	case ApiBasketball:
+		return api_basketball.NewEndpoints(), nil
+	case Sportoteka:
+		return sportoteka.NewEndpoints(), nil
+	}
+	if host, found := strings.CutPrefix(scope, Infobasket+":"); found {
+		source, err := infobasket.NewEndpoints(host)
+		if err != nil {
+			return nil, fmt.Errorf("game statistics source: %w", err)
+		}
+		return source, nil
+	}
+	return nil, errors.New("unknown game statistics source")
 }
