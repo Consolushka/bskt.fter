@@ -10,7 +10,7 @@ import (
 type GameEntity struct {
 	Id        calendar.GameID   `json:"id"`
 	Date      calendar.GameTime `json:"date"`
-	Time      string            `json:"IMP/app/internal/infra/calendar"`
+	Time      string            `json:"time"`
 	Timestamp int64             `json:"timestamp"`
 	Timezone  string            `json:"timezone"`
 	Stage     *string           `json:"stage"`
