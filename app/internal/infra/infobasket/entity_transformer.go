@@ -5,66 +5,73 @@ import (
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
 	"IMP/app/pkg/statsutil"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
-
-	compositelogger "github.com/Consolushka/golang.composite_logger/pkg"
 )
 
+// EntityTransformer преобразует протокол источника в статистику игры.
 type EntityTransformer struct{}
 
+// NewEntityTransformer создаёт преобразователь протоколов.
 func NewEntityTransformer() EntityTransformer {
 	return EntityTransformer{}
 }
 
+// Transform сохраняет московские часы в прежнем ключе игры без сдвига часового пояса.
 func (e *EntityTransformer) Transform(game GameBoxScoreResponse) (games.GameStatEntity, error) {
-	parse, err := time.Parse("02.01.2006 15.04", game.GameDate+" "+game.GameTimeMsk)
+	at, err := time.Parse("02.01.2006 15.04", game.GameDate+" "+game.GameTimeMsk)
+	if err != nil || game.HasTime != nil && !*game.HasTime || game.GameTime == "--:--" {
+		return games.GameStatEntity{}, errors.New("invalid game start time")
+	}
+	sides, err := game.checkedSides()
 	if err != nil {
-		return games.GameStatEntity{}, fmt.Errorf("time.Parse with %s, %v for infobasket,  returned error: %w", "02.01.2006 15.04", game.GameDate+" "+game.GameTimeMsk, err)
+		return games.GameStatEntity{}, err
 	}
-
-	duration := 0
-	for i := 0; i < game.MaxPeriod; i++ {
-		if i <= 4 {
-			duration += 10
-		} else {
-			duration += 5
-		}
+	home, err := e.transformTeam(*sides[0], sides[1].Score)
+	if err != nil {
+		return games.GameStatEntity{}, err
 	}
-
-	if len(game.GameTeams) < 2 {
-		return games.GameStatEntity{}, fmt.Errorf("not enough teams in game: %d", len(game.GameTeams))
+	away, err := e.transformTeam(*sides[1], sides[0].Score)
+	if err != nil {
+		return games.GameStatEntity{}, err
 	}
-
+	duration := min(max(game.MaxPeriod, 0), 5)*10 + max(game.MaxPeriod-5, 0)*5
 	return games.GameStatEntity{
-		GameModel: games.GameModel{
-			ScheduledAt: parse,
-			Duration:    duration,
-		},
-		HomeTeamStat:       e.transformTeam(game.GameTeams[0], game.GameTeams[1].Score),
-		AwayTeamStat:       e.transformTeam(game.GameTeams[1], game.GameTeams[0].Score),
-		HomeTeamExternalId: game.GameTeams[0].TeamID,
-		AwayTeamExternalId: game.GameTeams[1].TeamID,
+		GameModel:    games.GameModel{ScheduledAt: at, Duration: duration},
+		HomeTeamStat: home, AwayTeamStat: away, HomeTeamExternalId: sides[0].TeamID, AwayTeamExternalId: sides[1].TeamID,
 	}, nil
 }
 
-func (e *EntityTransformer) transformTeam(team TeamBoxScoreDto, opponentScore int) teams.TeamStatEntity {
-	playerStats := make([]players.PlayerStatisticEntity, len(team.Players))
-
-	for i, player := range team.Players {
-		playerStat, err := playersTrans(player)
-		if err != nil {
-			compositelogger.Warn("There was an error with player statistics", map[string]interface{}{
-				"player": player,
-				"error":  err,
-			})
-			continue
+func (g GameBoxScoreResponse) checkedSides() ([2]*TeamBoxScoreDto, error) {
+	var sides [2]*TeamBoxScoreDto
+	for i := range g.GameTeams {
+		team := &g.GameTeams[i]
+		n := team.TeamNumber - 1
+		if n < 0 || n > 1 || sides[n] != nil || team.TeamID <= 0 {
+			return sides, errors.New("invalid team block")
 		}
-
-		playerStats[i] = playerStat
+		sides[n] = team
 	}
+	if sides[0] == nil || sides[1] == nil || sides[0].TeamID == sides[1].TeamID {
+		return sides, errors.New("missing or duplicate team")
+	}
+	return sides, nil
+}
 
+func (e *EntityTransformer) transformTeam(team TeamBoxScoreDto, opponentScore int) (teams.TeamStatEntity, error) {
+	playerStats := make([]players.PlayerStatisticEntity, 0, len(team.Players))
+	for _, player := range team.Players {
+		if player.TeamNumber != 0 && player.TeamNumber != team.TeamNumber {
+			return teams.TeamStatEntity{}, fmt.Errorf("wrong side for player %d", player.PersonID)
+		}
+		stat, err := playersTrans(player)
+		if err != nil {
+			return teams.TeamStatEntity{}, err
+		}
+		playerStats = append(playerStats, stat)
+	}
 	return teams.TeamStatEntity{
 		TeamModel: teams.TeamModel{
 			Name:     team.TeamName.CompTeamNameEn,
@@ -76,15 +83,18 @@ func (e *EntityTransformer) transformTeam(team TeamBoxScoreDto, opponentScore in
 			FinalDiff: team.Score - opponentScore,
 		},
 		PlayerStats: playerStats,
-	}
+	}, nil
 }
 
 func playersTrans(playerStat PlayerBoxScoreDto) (players.PlayerStatisticEntity, error) {
-	parsedBirth, err := time.Parse("02.01.2006", playerStat.PersonBirth)
-	if err != nil {
-		return players.PlayerStatisticEntity{}, fmt.Errorf("time.Parse with %s, %v for infobasket,  returned error: %w", "02.01.2006", playerStat.PersonBirth, err)
+	var parsedBirth time.Time
+	if playerStat.PersonBirth != "" {
+		var err error
+		parsedBirth, err = time.Parse("02.01.2006", playerStat.PersonBirth)
+		if err != nil {
+			return players.PlayerStatisticEntity{}, fmt.Errorf("invalid birth date for player %d", playerStat.PersonID)
+		}
 	}
-
 	playerName := playerStat.PersonNameEn
 	if playerName == "New Player" {
 		playerName = playerStat.PersonNameRu

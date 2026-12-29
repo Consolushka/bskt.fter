@@ -34,6 +34,20 @@ func (m *MockTeamsRepo) EXPECT() *MockTeamsRepoMockRecorder {
 	return m.recorder
 }
 
+// CreateStats mocks base method.
+func (m *MockTeamsRepo) CreateStats(stat teams.GameTeamStatModel) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateStats", stat)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateStats indicates an expected call of CreateStats.
+func (mr *MockTeamsRepoMockRecorder) CreateStats(stat interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateStats", reflect.TypeOf((*MockTeamsRepo)(nil).CreateStats), stat)
+}
+
 // FindByExternalId mocks base method.
 func (m *MockTeamsRepo) FindByExternalId(scope string, externalId int) (teams.TeamModel, bool, error) {
 	m.ctrl.T.Helper()
@@ -64,21 +78,6 @@ func (m *MockTeamsRepo) FirstOrCreate(model teams.TeamModel) (teams.TeamModel, b
 func (mr *MockTeamsRepoMockRecorder) FirstOrCreate(model interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FirstOrCreate", reflect.TypeOf((*MockTeamsRepo)(nil).FirstOrCreate), model)
-}
-
-// FirstOrCreateStats mocks base method.
-func (m *MockTeamsRepo) FirstOrCreateStats(model teams.GameTeamStatModel) (teams.GameTeamStatModel, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FirstOrCreateStats", model)
-	ret0, _ := ret[0].(teams.GameTeamStatModel)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// FirstOrCreateStats indicates an expected call of FirstOrCreateStats.
-func (mr *MockTeamsRepoMockRecorder) FirstOrCreateStats(model interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FirstOrCreateStats", reflect.TypeOf((*MockTeamsRepo)(nil).FirstOrCreateStats), model)
 }
 
 // LinkExternalId mocks base method.

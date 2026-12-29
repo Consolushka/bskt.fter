@@ -1,8 +1,9 @@
 package api_basketball
 
 import (
+	"IMP/app/internal/infra/calendar"
+
 	"IMP/app/internal/core/games"
-	"IMP/app/internal/core/teams"
 	"encoding/json"
 	"testing"
 	"time"
@@ -11,12 +12,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestGamesResponse_DateAndTime проверяет чтение даты и времени из календаря.
+func TestGamesResponse_DateAndTime(t *testing.T) {
+	var response GamesResponse
+	err := json.Unmarshal([]byte(`{"response":[{"date":"2026-04-12T19:15:00Z","time":"19:15"}]}`), &response)
+	require.NoError(t, err)
+	require.Len(t, response.Response, 1)
+	game := response.Response[0]
+	assert.Equal(t, time.Date(2026, 4, 12, 19, 15, 0, 0, time.UTC), time.Time(game.Date))
+	assert.Equal(t, "19:15", game.Time)
+}
+
 func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
 	transformer := EntityTransformer{}
 
 	inputGame := GameEntity{
 		Id:   454569,
-		Date: time.Date(2026, 4, 12, 19, 15, 0, 0, time.UTC),
+		Date: calendar.GameTime(time.Date(2026, 4, 12, 19, 15, 0, 0, time.UTC)),
 		Teams: Teams{
 			Home: Team{
 				Id:   687,
@@ -71,12 +83,14 @@ func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {
 		},
 	}
 
+	response.Response[0].Game.Id = 7
 	gameEntity := &games.GameStatEntity{
-		HomeTeamStat: teams.TeamStatEntity{},
-		AwayTeamStat: teams.TeamStatEntity{},
+		ExternalGameId:     "7",
+		HomeTeamExternalId: 687,
+		AwayTeamExternalId: 682,
 	}
 
-	err := transformer.MapPlayerStatistics(response, 687, 682, gameEntity)
+	err := transformer.MapPlayerStatistics(response, gameEntity)
 
 	require.NoError(t, err)
 	require.Len(t, gameEntity.HomeTeamStat.PlayerStats, 1)

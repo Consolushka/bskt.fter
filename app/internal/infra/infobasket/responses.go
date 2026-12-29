@@ -1,12 +1,16 @@
 package infobasket
 
 type GameBoxScoreResponse struct {
+	// Online содержит номер игры, если он передан в протоколе.
+	Online struct {
+		GameID *int `json:"GameID"`
+	} `json:"Online"`
 	IsOnline          bool              `json:"IsOnline"`
 	GameStatus        int               `json:"GameStatus"`
 	MaxPeriod         int               `json:"MaxPeriod"`
 	FromDate          interface{}       `json:"FromDate"`
 	GameDate          string            `json:"GameDate"`
-	HasTime           bool              `json:"HasTime"`
+	HasTime           *bool             `json:"HasTime"`
 	GameTime          string            `json:"GameTime"`
 	GameTimeMsk       string            `json:"GameTimeMsk"`
 	HasVideo          bool              `json:"HasVideo"`

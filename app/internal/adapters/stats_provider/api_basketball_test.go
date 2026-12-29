@@ -1,6 +1,9 @@
 package stats_provider
 
 import (
+	"IMP/app/internal/infra/calendar"
+	"IMP/app/internal/ports"
+
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/infra/api_basketball"
 	"errors"
@@ -17,7 +20,7 @@ func TestApiBasketballStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := api_basketball.NewMockClientInterface(ctrl)
-	adapter := NewApiBasketballStatsProviderAdapter(mockClient, 12)
+	adapter := NewApiBasketballStatsProviderAdapter(mockClient, 12, ports.PollOptions{})
 
 	from := time.Date(2026, 4, 12, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 4, 12, 23, 59, 59, 0, time.UTC)
@@ -28,7 +31,7 @@ func TestApiBasketballStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 			Response: []api_basketball.GameEntity{
 				{
 					Id:   454569,
-					Date: from,
+					Date: calendar.GameTime(from),
 					Status: api_basketball.Status{
 						Short: "FT",
 					},
@@ -65,7 +68,7 @@ func TestApiBasketballStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := api_basketball.NewMockClientInterface(ctrl)
-	adapter := NewApiBasketballStatsProviderAdapter(mockClient, 12)
+	adapter := NewApiBasketballStatsProviderAdapter(mockClient, 12, ports.PollOptions{})
 
 	game := games.GameStatEntity{
 		ExternalGameId:     "454569",
@@ -78,7 +81,7 @@ func TestApiBasketballStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 		Return(api_basketball.PlayerStatsResponse{
 			Response: []api_basketball.PlayerStatsEntity{
 				{
-					Player:  api_basketball.PlayerRef{Id: 3534, Name: "Hoard Jaylen"},
+					Game: api_basketball.GameRef{Id: 454569}, Player: api_basketball.PlayerRef{Id: 3534, Name: "Hoard Jaylen"},
 					Team:    api_basketball.TeamRef{Id: 687},
 					Points:  12,
 					Minutes: "30:00",
@@ -98,7 +101,7 @@ func TestApiBasketballStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := api_basketball.NewMockClientInterface(ctrl)
-	adapter := NewApiBasketballStatsProviderAdapter(mockClient, 12)
+	adapter := NewApiBasketballStatsProviderAdapter(mockClient, 12, ports.PollOptions{})
 
 	mockClient.EXPECT().
 		PlayerInfo(3534).
@@ -122,7 +125,7 @@ func TestApiBasketballStatsProviderAdapter_GetTournamentPeriod(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := api_basketball.NewMockClientInterface(ctrl)
-	adapter := NewApiBasketballStatsProviderAdapter(mockClient, 120)
+	adapter := NewApiBasketballStatsProviderAdapter(mockClient, 120, ports.PollOptions{})
 
 	t.Run("returns season period from leagues endpoint", func(t *testing.T) {
 		mockClient.EXPECT().
@@ -154,4 +157,26 @@ func TestApiBasketballStatsProviderAdapter_GetTournamentPeriod(t *testing.T) {
 		_, _, err := adapter.GetTournamentPeriod("2025")
 		require.Error(t, err)
 	})
+}
+
+// TestBasketballFinalCopy проверяет обе перестановки завершённой игры с незавершённой.
+func TestBasketballFinalCopy(t *testing.T) {
+	day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, status := range []string{"FT", "AOT"} {
+		for _, reverse := range []bool{false, true} {
+			client := api_basketball.NewMockClientInterface(gomock.NewController(t))
+			adapter := NewApiBasketballStatsProviderAdapter(client, 12, ports.PollOptions{})
+			final := api_basketball.GameEntity{Id: 1, Date: calendar.GameTime(day), League: api_basketball.League{Id: 12}, Status: api_basketball.Status{Short: status}, Teams: api_basketball.Teams{Home: api_basketball.Team{Id: 1}, Away: api_basketball.Team{Id: 2}}}
+			pending := final
+			pending.Status.Short = "NS"
+			rows := []api_basketball.GameEntity{pending, final}
+			if reverse {
+				rows[0], rows[1] = rows[1], rows[0]
+			}
+			client.EXPECT().Games(0, "2026-01-01", "", "", "", "").Return(api_basketball.GamesResponse{Response: rows}, nil)
+			result, err := adapter.GetGamesStatsByPeriod(day, day)
+			require.NoError(t, err)
+			require.Len(t, result, 1)
+		}
+	}
 }

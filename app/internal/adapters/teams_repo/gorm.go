@@ -10,14 +10,15 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-var _ ports.TeamsRepo = (*Gorm)(nil)
-
+// Gorm работает с командами в базе данных.
 type Gorm struct {
 	db *gorm.DB
 }
 
-// Длина колонки teams.alias: сокращение провайдера длиннее неё дало бы ошибку базы на каждом опросе.
-const maxAliasLen = 10
+// NewGormRepo создаёт репозиторий команд на заданном соединении или транзакции.
+func NewGormRepo(db *gorm.DB) Gorm {
+	return Gorm{db: db}
+}
 
 // Алиас задаётся только при создании команды: иначе провайдеры с разными сокращениями
 // переписывали бы его друг за другом, а ручные исправления откатывались бы.
@@ -54,6 +55,37 @@ func (g Gorm) FirstOrCreate(model teams.TeamModel) (teams.TeamModel, bool, error
 	return model, true, nil
 }
 
+// FindByExternalId находит команду по номеру в указанном источнике.
+func (g Gorm) FindByExternalId(scope string, externalId int) (teams.TeamModel, bool, error) {
+	var team teams.TeamModel
+	err := g.db.
+		Joins("JOIN team_external_ids ON team_external_ids.team_id = teams.id").
+		Where("team_external_ids.scope = ? AND team_external_ids.external_id = ?", scope, externalId).
+		Limit(1).
+		Find(&team).Error
+
+	return team, team.Id != 0, err
+}
+
+// LinkExternalId добавляет привязку, оставляя прежнего владельца при конфликте.
+func (g Gorm) LinkExternalId(scope string, externalId int, teamId uint) error {
+	return g.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&teams.TeamExternalIdModel{
+		Scope:      scope,
+		ExternalId: externalId,
+		TeamId:     teamId,
+	}).Error
+}
+
+// CreateStats добавляет одну строку статистики команды без перезаписи.
+func (g Gorm) CreateStats(stat teams.GameTeamStatModel) error {
+	return g.db.Create(&stat).Error
+}
+
+var _ ports.TeamsRepo = (*Gorm)(nil)
+
+// Длина колонки teams.alias: сокращение провайдера длиннее неё дало бы ошибку базы на каждом опросе.
+const maxAliasLen = 10
+
 // Пустой город в условие не входит: часть провайдеров его не отдаёт,
 // и такая команда должна находиться по одному имени, как и раньше.
 func (g Gorm) findByName(model teams.TeamModel) (teams.TeamModel, error) {
@@ -66,36 +98,4 @@ func (g Gorm) findByName(model teams.TeamModel) (teams.TeamModel, error) {
 	err := query.Order("id").Limit(1).Find(&existing).Error
 
 	return existing, err
-}
-
-func (g Gorm) FindByExternalId(scope string, externalId int) (teams.TeamModel, bool, error) {
-	var team teams.TeamModel
-	err := g.db.
-		Joins("JOIN team_external_ids ON team_external_ids.team_id = teams.id").
-		Where("team_external_ids.scope = ? AND team_external_ids.external_id = ?", scope, externalId).
-		Limit(1).
-		Find(&team).Error
-
-	return team, team.Id != 0, err
-}
-
-func (g Gorm) LinkExternalId(scope string, externalId int, teamId uint) error {
-	return g.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&teams.TeamExternalIdModel{
-		Scope:      scope,
-		ExternalId: externalId,
-		TeamId:     teamId,
-	}).Error
-}
-
-func (g Gorm) FirstOrCreateStats(model teams.GameTeamStatModel) (teams.GameTeamStatModel, error) {
-	tx := g.db.FirstOrCreate(&model, teams.GameTeamStatModel{
-		GameId: model.GameId,
-		TeamId: model.TeamId,
-	})
-
-	return model, tx.Error
-}
-
-func NewGormRepo(db *gorm.DB) Gorm {
-	return Gorm{db: db}
 }

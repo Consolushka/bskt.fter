@@ -1,0 +1,27 @@
+{
+  "status": "Ok",
+  "totalCount": 1,
+  "items": [
+    {
+      "game": {
+        "id": 1071200,
+        "gameStatus": "ResultConfirmed",
+        "scheduledTime": "2026-06-04T20:40:00+03:00",
+        "hasTime": true,
+        "score1": 47,
+        "score2": 70,
+        "compTeam1Id": 614116,
+        "compTeam2Id": 614114,
+        "periods": 4
+      },
+      "team1": {
+        "teamId": 38116,
+        "id": 614116
+      },
+      "team2": {
+        "teamId": 20675,
+        "id": 614114
+      }
+    }
+  ]
+}

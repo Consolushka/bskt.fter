@@ -1,12 +1,35 @@
 package sportoteka
 
 import (
+	"IMP/app/internal/infra/calendar"
+
+	"github.com/stretchr/testify/require"
+
 	"testing"
 	"time"
 )
 
-func intPtr(v int) *int {
-	return &v
+// TestCheckedSides проверяет стороны и обязательный счёт в статистике каждой команды.
+func TestCheckedSides(t *testing.T) {
+	home := TeamBoxScoreEntity{TeamNumber: 1, TeamId: 42, Total: TeamBoxScoreTotalsEntity{Points: intPtr(80)}}
+	away := TeamBoxScoreEntity{TeamNumber: 2, TeamId: 43, Total: TeamBoxScoreTotalsEntity{Points: intPtr(75)}}
+	game := GameBoxScoreEntity{
+		Team1: TeamInfoEntity{TeamId: 42}, Team2: TeamInfoEntity{TeamId: 43},
+		Teams: []TeamBoxScoreEntity{away, {}, home},
+	}
+	sides, err := game.checkedSides()
+	require.NoError(t, err)
+	require.Equal(t, [2]*TeamBoxScoreEntity{&home, &away}, sides)
+	game.Teams = []TeamBoxScoreEntity{home}
+	_, err = game.checkedSides()
+	require.EqualError(t, err, "missing or mismatched team")
+	game.Teams = append(game.Teams, home)
+	_, err = game.checkedSides()
+	require.EqualError(t, err, "unexpected or repeated side")
+	game.Teams[1] = away
+	game.Teams[1].Total.Points = nil
+	_, err = game.checkedSides()
+	require.EqualError(t, err, "missing or mismatched team points")
 }
 
 func TestEntityTransformer_Transform(t *testing.T) {
@@ -15,24 +38,24 @@ func TestEntityTransformer_Transform(t *testing.T) {
 	scheduledAt := time.Date(2026, 2, 14, 12, 30, 0, 0, time.UTC)
 	game := GameBoxScoreEntity{
 		Game: GameInfoEntity{
-			Periods:       6,
-			ScheduledTime: scheduledAt,
+			Periods:       intPtr(6),
+			ScheduledTime: calendar.GameTime(scheduledAt),
 		},
-		Team1: TeamInfoEntity{
+		Team1: TeamInfoEntity{TeamId: 1,
 			AbcName:    "T1",
 			Name:       "Home Team",
 			RegionName: "Home City",
 		},
-		Team2: TeamInfoEntity{
+		Team2: TeamInfoEntity{TeamId: 2,
 			AbcName:    "Away T",
 			Name:       "Away Team",
 			RegionName: "Away City",
 		},
 		Teams: []TeamBoxScoreEntity{
 			{
-				TeamNumber: 2,
+				TeamNumber: 2, TeamId: 2,
 				Total: TeamBoxScoreTotalsEntity{
-					Points: 88,
+					Points: intPtr(88),
 				},
 				Starts: []TeamBoxScoreStartEntity{
 					{
@@ -44,7 +67,7 @@ func TestEntityTransformer_Transform(t *testing.T) {
 						LastName:  "Away",
 						FirstName: "Player",
 						Birthday:  "2001-02-03T00:00:00",
-						Stats: PlayerBoxScoreStatsEntity{
+						Stats: &PlayerBoxScoreStatsEntity{
 							Second:    600,
 							PlusMinus: -5,
 						},
@@ -52,9 +75,9 @@ func TestEntityTransformer_Transform(t *testing.T) {
 				},
 			},
 			{
-				TeamNumber: 1,
+				TeamNumber: 1, TeamId: 1,
 				Total: TeamBoxScoreTotalsEntity{
-					Points: 95,
+					Points: intPtr(95),
 				},
 				Starts: []TeamBoxScoreStartEntity{
 					{
@@ -63,7 +86,7 @@ func TestEntityTransformer_Transform(t *testing.T) {
 						LastName:  "Home",
 						FirstName: "Good",
 						Birthday:  "2000-01-01T00:00:00",
-						Stats: PlayerBoxScoreStatsEntity{
+						Stats: &PlayerBoxScoreStatsEntity{
 							Second:    900,
 							PlusMinus: 10,
 						},
@@ -74,7 +97,7 @@ func TestEntityTransformer_Transform(t *testing.T) {
 						LastName:  "Home",
 						FirstName: "BadBirth",
 						Birthday:  "bad-date",
-						Stats: PlayerBoxScoreStatsEntity{
+						Stats: &PlayerBoxScoreStatsEntity{
 							Second:    120,
 							PlusMinus: 0,
 						},
@@ -84,6 +107,9 @@ func TestEntityTransformer_Transform(t *testing.T) {
 		},
 	}
 
+	_, err := transformer.Transform(game)
+	require.ErrorContains(t, err, "birth date")
+	game.Teams[1].Starts[1].StartRole = "Coach"
 	entity, err := transformer.Transform(game)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -109,7 +135,7 @@ func TestEntityTransformer_Transform(t *testing.T) {
 	if entity.HomeTeamStat.GameTeamStatModel.FinalDiff != 7 {
 		t.Fatalf("unexpected home final diff: %d", entity.HomeTeamStat.GameTeamStatModel.FinalDiff)
 	}
-	// One valid player, one invalid birthday skipped.
+
 	if len(entity.HomeTeamStat.PlayerStats) != 1 {
 		t.Fatalf("unexpected home players count: %d", len(entity.HomeTeamStat.PlayerStats))
 	}
@@ -148,7 +174,7 @@ func TestEntityTransformer_PlayerTransform(t *testing.T) {
 			LastName:  "Doe",
 			FirstName: "John",
 			Birthday:  "1999-12-31T00:00:00",
-			Stats: PlayerBoxScoreStatsEntity{
+			Stats: &PlayerBoxScoreStatsEntity{
 				Second:    321,
 				PlusMinus: 7,
 			},
@@ -190,7 +216,7 @@ func TestEntityTransformer_PlayerTransform(t *testing.T) {
 		player := TeamBoxScoreStartEntity{
 			PersonId: intPtr(4),
 			Birthday: "2000-01-01T00:00:00",
-			Stats: PlayerBoxScoreStatsEntity{
+			Stats: &PlayerBoxScoreStatsEntity{
 				Shot2: 0,
 				Shot3: 0,
 			},
@@ -209,7 +235,7 @@ func TestEntityTransformer_PlayerTransform(t *testing.T) {
 		player := TeamBoxScoreStartEntity{
 			PersonId: intPtr(5),
 			Birthday: "2000-01-01T00:00:00",
-			Stats: PlayerBoxScoreStatsEntity{
+			Stats: &PlayerBoxScoreStatsEntity{
 				Goal2: 1,
 				Shot2: 2, // 1/2 = 0.5
 				Goal3: 1,
@@ -226,4 +252,8 @@ func TestEntityTransformer_PlayerTransform(t *testing.T) {
 			t.Errorf("expected %f percentage, got %f", expected, result.GameTeamPlayerStatModel.FieldGoalsPercentage)
 		}
 	})
+}
+
+func intPtr(v int) *int {
+	return &v
 }

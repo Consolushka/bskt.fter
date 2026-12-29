@@ -1,9 +1,12 @@
 package api_nba
 
-import "time"
+import (
+	"IMP/app/internal/infra/calendar"
+	"time"
+)
 
 type GameEntity struct {
-	Id          int                   `json:"id"`
+	Id          calendar.GameID       `json:"id"`
 	League      string                `json:"league"`
 	Season      int                   `json:"season"`
 	Date        GameDateEntity        `json:"date"`
@@ -20,9 +23,9 @@ type GameEntity struct {
 }
 
 type GameDateEntity struct {
-	Start    time.Time `json:"start"`
-	End      time.Time `json:"end"`
-	Duration string    `json:"duration"`
+	Start    calendar.GameTime `json:"start"`
+	End      time.Time         `json:"end"`
+	Duration string            `json:"duration"`
 }
 
 type GameStatusEntity struct {

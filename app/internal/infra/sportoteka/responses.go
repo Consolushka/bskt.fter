@@ -10,6 +10,6 @@ type CalendarResponse struct {
 	Index      int                  `json:"index"`
 	Status     string               `json:"status"`
 	Message    interface{}          `json:"message"`
-	TotalCount int                  `json:"totalCount"`
+	TotalCount *int                 `json:"totalCount"`
 	Items      []CalendarGameEntity `json:"items"`
 }

@@ -2,6 +2,8 @@ package games_repo
 
 import (
 	"IMP/app/internal/core/games"
+	"IMP/app/internal/core/teams"
+	"IMP/app/internal/ports"
 	"IMP/app/pkg/dbtest"
 	"testing"
 	"time"
@@ -18,7 +20,8 @@ type GameRepoSuite struct {
 }
 
 func (s *GameRepoSuite) SetupSuite() {
-	s.db = dbtest.Setup(s.T(), &games.GameModel{})
+	s.db = dbtest.Setup(s.T(), &games.GameModel{}, &teams.GameTeamStatModel{}, &games.GameSource{})
+	s.Require().NoError(s.db.Exec("CREATE UNIQUE INDEX game_key ON games(scheduled_at,tournament_id,title)").Error)
 }
 
 func (s *GameRepoSuite) SetupTest() {
@@ -69,43 +72,39 @@ func (s *GameRepoSuite) TestExists() {
 	s.True(exists, "Should return true for existing game")
 }
 
-func (s *GameRepoSuite) TestFirstOrCreate_FindExisting() {
-	now := time.Now().UTC().Truncate(time.Second)
-
-	// Seed
-	g1 := games.GameModel{TournamentId: 1, Title: "Match 1", ScheduledAt: now, Duration: 48}
-	g2 := games.GameModel{TournamentId: 1, Title: "Match 2", ScheduledAt: now, Duration: 48}
-	s.tx.Create(&g1)
-	s.tx.Create(&g2)
-
-	// Try to find Match 1
-	input := games.GameModel{TournamentId: 1, Title: "Match 1", ScheduledAt: now, Duration: 60} // Different duration
-	res, err := s.repo.FirstOrCreate(input)
-
+// TestCreateAndVerify проверяет повтор импорта и игру без источника.
+func (s *GameRepoSuite) TestCreateAndVerify() {
+	game := games.GameModel{TournamentId: 1, Title: "A - B", ScheduledAt: time.Now().UTC().Truncate(time.Second)}
+	saved, created, err := s.repo.CreateIfAbsent(game)
 	s.Require().NoError(err)
-	s.Equal(g1.Id, res.Id)
-	s.Equal(48, res.Duration, "Should return existing duration, not the input one")
-
-	var count int64
-	s.tx.Model(&games.GameModel{}).Count(&count)
-	s.Equal(int64(2), count)
-}
-
-func (s *GameRepoSuite) TestFirstOrCreate_CreateNew() {
-	now := time.Now().UTC().Truncate(time.Second)
-	s.tx.Create(&games.GameModel{TournamentId: 1, Title: "Match 1", ScheduledAt: now})
-
-	// Try to create Match 2
-	input := games.GameModel{TournamentId: 1, Title: "Match 2", ScheduledAt: now, Duration: 48}
-	res, err := s.repo.FirstOrCreate(input)
-
+	s.True(created)
+	s.NotZero(saved.Id)
+	_, created, err = s.repo.CreateIfAbsent(game)
 	s.Require().NoError(err)
-	s.NotZero(res.Id)
-	s.Equal("Match 2", res.Title)
-
-	var count int64
-	s.tx.Model(&games.GameModel{}).Count(&count)
-	s.Equal(int64(2), count)
+	s.False(created)
+	exists, err := s.repo.Exists(games.GameModel{TournamentId: 1, ScheduledAt: game.ScheduledAt})
+	s.Require().NoError(err)
+	s.False(exists)
+	_, err = s.repo.GetIdentity(games.GameModel{TournamentId: 1, Title: game.Title})
+	s.Require().ErrorIs(err, gorm.ErrRecordNotFound)
+	s.Require().NoError(s.tx.Create(&[]teams.GameTeamStatModel{{TeamId: 20, GameId: saved.Id}, {TeamId: 10, IsHome: true, GameId: saved.Id}}).Error)
+	id, err := s.repo.GetIdentity(game)
+	s.Require().NoError(err)
+	s.Equal(games.GameIdentity{HomeTeamId: 10, AwayTeamId: 20}, id)
+	source := games.GameSource{GameId: saved.Id, TournamentId: saved.TournamentId, Scope: "API_NBA", ExternalId: "1"}
+	s.Require().NoError(s.repo.CreateSource(source))
+	moved := game
+	moved.ScheduledAt = moved.ScheduledAt.Add(time.Hour)
+	second, created, err := s.repo.CreateIfAbsent(moved)
+	s.Require().NoError(err)
+	s.Require().True(created)
+	source.GameId = second.Id
+	s.Require().ErrorIs(s.repo.CreateSource(source), ports.ErrSourceConflict)
+	source.Scope = "ESPN_NBA"
+	s.Require().NoError(s.repo.CreateSource(source))
+	id, err = s.repo.GetIdentity(game)
+	s.Require().NoError(err)
+	s.Equal(games.GameIdentity{HomeTeamId: 10, AwayTeamId: 20, Scope: "API_NBA", ExternalId: "1"}, id)
 }
 
 func TestGameRepoSuite(t *testing.T) {
