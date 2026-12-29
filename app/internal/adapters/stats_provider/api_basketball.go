@@ -109,7 +109,7 @@ func (a ApiBasketballStatsProviderAdapter) EnrichGameStats(game games.GameStatEn
 		return games.GameStatEntity{}, fmt.Errorf("PlayersStatistics with %v from %s returned error: %w", gameId, reflect.TypeOf(a.client), err)
 	}
 
-	err = a.entityTransformer.MapPlayerStatistics(playerStatsResponse, game.HomeTeamExternalId, game.AwayTeamExternalId, &game)
+	err = a.entityTransformer.MapPlayerStatistics(playerStatsResponse, &game)
 	if err != nil {
 		return games.GameStatEntity{}, fmt.Errorf("MapPlayerStatistics returned error: %w", err)
 	}

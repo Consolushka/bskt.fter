@@ -5,7 +5,6 @@ import (
 
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
-	"IMP/app/internal/core/teams"
 	"testing"
 	"time"
 
@@ -104,14 +103,15 @@ func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {
 	for i := range response.Response {
 		response.Response[i].Game.Id = 7
 	}
-	gameEntity := &games.GameStatEntity{ExternalGameId: "7",
-		HomeTeamStat: teams.TeamStatEntity{},
-		AwayTeamStat: teams.TeamStatEntity{},
+	gameEntity := &games.GameStatEntity{
+		ExternalGameId:     "7",
+		HomeTeamExternalId: 1,
+		AwayTeamExternalId: 2,
 	}
 
 	gameEntity.HomeTeamStat.GameTeamStatModel.Score = 27
 	gameEntity.AwayTeamStat.GameTeamStatModel.Score = 32
-	err := transformer.MapPlayerStatistics(response, 1, 2, gameEntity)
+	err := transformer.MapPlayerStatistics(response, gameEntity)
 
 	require.NoError(t, err)
 	require.Len(t, gameEntity.HomeTeamStat.PlayerStats, 1)

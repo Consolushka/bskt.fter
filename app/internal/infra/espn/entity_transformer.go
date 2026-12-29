@@ -28,23 +28,14 @@ func (e EntityTransformer) TransformEvent(event EventEntity) (games.GameStatEnti
 	}
 	comp := event.Competitions[0]
 
-	var home, away *CompetitorEntity
-	for i := range comp.Competitors {
-		switch comp.Competitors[i].HomeAway {
-		case "home":
-			home = &comp.Competitors[i]
-		case "away":
-			away = &comp.Competitors[i]
-		}
-	}
-	if home == nil || away == nil || len(comp.Competitors) != 2 {
-		return games.GameStatEntity{}, false, fmt.Errorf("event %s: home or away competitor missing", event.Id)
+	home, away, err := comp.competitors()
+	if err != nil {
+		return games.GameStatEntity{}, false, fmt.Errorf("event %s: %w", event.Id, err)
 	}
 
 	game := games.GameStatEntity{ExternalGameId: string(event.Id)}
 	game.HomeTeamStat = teamStat(home.Team, 0, 0)
 	game.AwayTeamStat = teamStat(away.Team, 0, 0)
-	var err error
 	game.HomeTeamExternalId, err = strconv.Atoi(home.Team.Id)
 	if err != nil {
 		return game, false, errors.New("invalid home team ID")
@@ -53,19 +44,9 @@ func (e EntityTransformer) TransformEvent(event EventEntity) (games.GameStatEnti
 	if err != nil {
 		return game, false, errors.New("invalid away team ID")
 	}
-	scheduledAt, err := parseEventDate(event.Date)
+	scheduledAt, err := comp.checkedStart(game.ExternalGameId, event.Date)
 	if err != nil {
-		return game, false, fmt.Errorf("event %s: date %q: %w", event.Id, event.Date, err)
-	}
-
-	if comp.TimeValid != nil && !*comp.TimeValid {
-		return game, false, errors.New("invalid event time")
-	}
-	if comp.Date != "" {
-		at, parseErr := parseEventDate(comp.Date)
-		if parseErr != nil || !at.Equal(scheduledAt) {
-			return game, false, errors.New("conflicting competition date")
-		}
+		return game, false, err
 	}
 	game.GameModel.ScheduledAt = scheduledAt
 	// Без id игра прошла бы мимо обогащения и сохранилась бы без игроков — навсегда.
@@ -121,36 +102,9 @@ func (e EntityTransformer) MapBoxScore(resp SummaryResponse, game *games.GameSta
 		if len(block.Statistics) == 0 || len(block.Statistics[0].Athletes) == 0 {
 			continue
 		}
-		stats := block.Statistics[0]
-
-		index := make(map[string]int, len(stats.Labels))
-		for i, label := range stats.Labels {
-			index[label] = i
-		}
-		for _, label := range requiredLabels {
-			if _, ok := index[label]; !ok {
-				return fmt.Errorf("box score label %q missing", label)
-			}
-		}
-
-		result := []players.PlayerStatisticEntity{}
-		for _, a := range stats.Athletes {
-			if a.DidNotPlay || len(a.Stats) == 0 {
-				continue
-			}
-			if len(a.Stats) != len(stats.Labels) {
-				return fmt.Errorf("athlete %s: stats length %d != labels %d", a.Athlete.Id, len(a.Stats), len(stats.Labels))
-			}
-			// ESPN иногда отдаёт игрока со скамейки без пометки «не играл», но с минутами "--".
-			// Если у него всё же есть очки, это поймает сверка итогов команды.
-			if a.Stats[index["MIN"]] == "--" {
-				continue
-			}
-			p, err := mapAthlete(index, a)
-			if err != nil {
-				return err
-			}
-			result = append(result, p)
+		result, err := mapPlayers(block.Statistics[0])
+		if err != nil {
+			return err
 		}
 		target.PlayerStats = result
 	}
@@ -234,6 +188,39 @@ func isImportable(event EventEntity) bool {
 	return false
 }
 
+func (c CompetitionEntity) competitors() (home, away *CompetitorEntity, err error) {
+	for i := range c.Competitors {
+		side := &c.Competitors[i]
+		switch side.HomeAway {
+		case "home":
+			home = side
+		case "away":
+			away = side
+		}
+	}
+	if home == nil || away == nil || len(c.Competitors) != 2 {
+		return nil, nil, errors.New("home or away competitor missing")
+	}
+	return home, away, nil
+}
+
+func (c CompetitionEntity) checkedStart(eventID, eventDate string) (time.Time, error) {
+	scheduledAt, err := parseEventDate(eventDate)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("event %s: date %q: %w", eventID, eventDate, err)
+	}
+	if c.TimeValid != nil && !*c.TimeValid {
+		return time.Time{}, errors.New("invalid event time")
+	}
+	if c.Date != "" {
+		at, err := parseEventDate(c.Date)
+		if err != nil || !at.Equal(scheduledAt) {
+			return time.Time{}, errors.New("conflicting competition date")
+		}
+	}
+	return scheduledAt, nil
+}
+
 func parseEventDate(date string) (time.Time, error) {
 	if t, err := time.Parse(eventDateLayout, date); err == nil {
 		return t, nil
@@ -276,11 +263,15 @@ func verifySummary(resp SummaryResponse, game games.GameStatEntity) error {
 			return games.ProtocolError("summary date mismatch")
 		}
 	}
-	if len(comp.Competitors) != 2 {
+	return comp.verifyTeams(game)
+}
+
+func (c SummaryCompetition) verifyTeams(game games.GameStatEntity) error {
+	if len(c.Competitors) != 2 {
 		return games.ProtocolError("summary competitors missing")
 	}
 	seen := map[string]bool{}
-	for _, side := range comp.Competitors {
+	for _, side := range c.Competitors {
 		id, score := game.HomeTeamExternalId, game.HomeTeamStat.GameTeamStatModel.Score
 		if side.HomeAway == "away" {
 			id, score = game.AwayTeamExternalId, game.AwayTeamStat.GameTeamStatModel.Score
@@ -293,6 +284,39 @@ func verifySummary(resp SummaryResponse, game games.GameStatEntity) error {
 		seen[side.HomeAway] = true
 	}
 	return nil
+}
+
+func mapPlayers(stats PlayersStatisticsEntity) ([]players.PlayerStatisticEntity, error) {
+	index := make(map[string]int, len(stats.Labels))
+	for i, label := range stats.Labels {
+		index[label] = i
+	}
+	for _, label := range requiredLabels {
+		if _, ok := index[label]; !ok {
+			return nil, fmt.Errorf("box score label %q missing", label)
+		}
+	}
+
+	result := []players.PlayerStatisticEntity{}
+	for _, a := range stats.Athletes {
+		if a.DidNotPlay || len(a.Stats) == 0 {
+			continue
+		}
+		if len(a.Stats) != len(stats.Labels) {
+			return nil, fmt.Errorf("athlete %s: stats length %d != labels %d", a.Athlete.Id, len(a.Stats), len(stats.Labels))
+		}
+		// ESPN иногда отдаёт игрока со скамейки без пометки «не играл», но с минутами "--".
+		// Если у него всё же есть очки, это поймает сверка итогов команды.
+		if a.Stats[index["MIN"]] == "--" {
+			continue
+		}
+		p, err := mapAthlete(index, a)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, p)
+	}
+	return result, nil
 }
 
 func mapAthlete(index map[string]int, a AthleteStatsEntity) (players.PlayerStatisticEntity, error) {

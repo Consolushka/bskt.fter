@@ -4,7 +4,6 @@ import (
 	"IMP/app/internal/infra/calendar"
 
 	"IMP/app/internal/core/games"
-	"IMP/app/internal/core/teams"
 	"encoding/json"
 	"testing"
 	"time"
@@ -85,12 +84,13 @@ func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {
 	}
 
 	response.Response[0].Game.Id = 7
-	gameEntity := &games.GameStatEntity{ExternalGameId: "7",
-		HomeTeamStat: teams.TeamStatEntity{},
-		AwayTeamStat: teams.TeamStatEntity{},
+	gameEntity := &games.GameStatEntity{
+		ExternalGameId:     "7",
+		HomeTeamExternalId: 687,
+		AwayTeamExternalId: 682,
 	}
 
-	err := transformer.MapPlayerStatistics(response, 687, 682, gameEntity)
+	err := transformer.MapPlayerStatistics(response, gameEntity)
 
 	require.NoError(t, err)
 	require.Len(t, gameEntity.HomeTeamStat.PlayerStats, 1)

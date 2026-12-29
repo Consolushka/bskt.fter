@@ -59,11 +59,12 @@ func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameS
 	return businessEntity
 }
 
-func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatisticResponse, homeTeamId int, awayTeamId int, gameBusinessEntity *games.GameStatEntity) error {
+// MapPlayerStatistics сверяет строки протокола с игрой и распределяет игроков по командам.
+func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatisticResponse, game *games.GameStatEntity) error {
 	if len(response.Errors) > 0 {
 		return games.ProtocolError("provider rejected player statistics")
 	}
-	if homeTeamId <= 0 || awayTeamId <= 0 || homeTeamId == awayTeamId {
+	if !game.HasValidExternalTeamIDs() {
 		return games.ProtocolError("invalid team IDs")
 	}
 	homeTeamPlayers := make([]players.PlayerStatisticEntity, 0)
@@ -71,11 +72,8 @@ func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatisticResponse
 
 	var homePoints, awayPoints int
 	for _, playerStat := range response.Response {
-		if playerStat.Points < 0 || playerStat.Points > 255 {
-			return games.ProtocolError(fmt.Sprintf("player %d points outside 0-255", playerStat.Player.Id))
-		}
-		if playerStat.Game.Id <= 0 || strconv.Itoa(playerStat.Game.Id) != gameBusinessEntity.ExternalGameId {
-			return games.ProtocolError("player statistics refer to another game")
+		if err := playerStat.validateForGame(game.ExternalGameId); err != nil {
+			return err
 		}
 		playerStatEntity := players.PlayerStatisticEntity{}
 
@@ -85,10 +83,10 @@ func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatisticResponse
 		}
 
 		switch playerStat.Team.Id {
-		case homeTeamId:
+		case game.HomeTeamExternalId:
 			homePoints += playerStat.Points
 			homeTeamPlayers = append(homeTeamPlayers, playerStatEntity)
-		case awayTeamId:
+		case game.AwayTeamExternalId:
 			awayPoints += playerStat.Points
 			awayTeamPlayers = append(awayTeamPlayers, playerStatEntity)
 		default:
@@ -97,16 +95,38 @@ func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatisticResponse
 	}
 
 	if len(homeTeamPlayers) > 0 && len(awayTeamPlayers) > 0 {
-		if score := gameBusinessEntity.HomeTeamStat.GameTeamStatModel.Score; score != homePoints {
-			return games.ProtocolError(fmt.Sprintf("home points: team %d, players %d", score, homePoints))
-		}
-		if score := gameBusinessEntity.AwayTeamStat.GameTeamStatModel.Score; score != awayPoints {
-			return games.ProtocolError(fmt.Sprintf("away points: team %d, players %d", score, awayPoints))
+		if err := verifyPoints(game, homePoints, awayPoints); err != nil {
+			return err
 		}
 	}
-	gameBusinessEntity.HomeTeamStat.PlayerStats = homeTeamPlayers
-	gameBusinessEntity.AwayTeamStat.PlayerStats = awayTeamPlayers
+	game.HomeTeamStat.PlayerStats = homeTeamPlayers
+	game.AwayTeamStat.PlayerStats = awayTeamPlayers
 
+	return nil
+}
+
+// NewEntityTransformer создаёт преобразователь ответов API NBA.
+func NewEntityTransformer() EntityTransformer {
+	return EntityTransformer{}
+}
+
+func (p PlayerStatisticEntity) validateForGame(gameID string) error {
+	if p.Points < 0 || p.Points > 255 {
+		return games.ProtocolError(fmt.Sprintf("player %d points outside 0-255", p.Player.Id))
+	}
+	if p.Game.Id <= 0 || strconv.Itoa(p.Game.Id) != gameID {
+		return games.ProtocolError("player statistics refer to another game")
+	}
+	return nil
+}
+
+func verifyPoints(game *games.GameStatEntity, homePoints, awayPoints int) error {
+	if score := game.HomeTeamStat.GameTeamStatModel.Score; score != homePoints {
+		return games.ProtocolError(fmt.Sprintf("home points: team %d, players %d", score, homePoints))
+	}
+	if score := game.AwayTeamStat.GameTeamStatModel.Score; score != awayPoints {
+		return games.ProtocolError(fmt.Sprintf("away points: team %d, players %d", score, awayPoints))
+	}
 	return nil
 }
 
@@ -160,8 +180,4 @@ func (e *EntityTransformer) mapPlayerStatistic(player PlayerStatisticEntity, pla
 	}
 
 	return nil
-}
-
-func NewEntityTransformer() EntityTransformer {
-	return EntityTransformer{}
 }

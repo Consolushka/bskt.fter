@@ -184,6 +184,57 @@ func TestEntityTransformer_TransformEvent_ReturnsErrorWhenHomeMissing(t *testing
 	require.ErrorContains(t, err, "home or away competitor missing")
 }
 
+// TestCompetitionCompetitors проверяет состав сторон независимо от порядка записей.
+func TestCompetitionCompetitors(t *testing.T) {
+	comp := manualEvent(seasonTypeRegular, 4).Competitions[0]
+	home, away := comp.Competitors[0], comp.Competitors[1]
+	comp.Competitors = []CompetitorEntity{away, home}
+	gotHome, gotAway, err := comp.competitors()
+	require.NoError(t, err)
+	assert.Equal(t, &home, gotHome)
+	assert.Equal(t, &away, gotAway)
+
+	for _, sides := range [][]CompetitorEntity{{home, home}, {home, away, home}} {
+		comp.Competitors = sides
+		_, _, err := comp.competitors()
+		require.EqualError(t, err, "home or away competitor missing")
+	}
+}
+
+// TestTransformEvent_CheckedStart проверяет сверку дат и сведения о командах при ошибке времени.
+func TestTransformEvent_CheckedStart(t *testing.T) {
+	invalid := false
+	for _, tc := range []struct {
+		name, date, wantError string
+		timeValid             *bool
+	}{
+		{name: "missing competition date"},
+		{name: "same instant", date: "2026-10-28T20:00-04:00"},
+		{name: "invalid time", date: "2026-10-28T00:00Z", timeValid: &invalid, wantError: "invalid event time"},
+		{name: "different dates", date: "2026-10-28T00:00Z", wantError: "conflicting competition date"},
+		{name: "invalid competition date", date: "yesterday", wantError: "conflicting competition date"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			event := manualEvent(seasonTypeRegular, 4)
+			event.Competitions[0].Date = tc.date
+			event.Competitions[0].TimeValid = tc.timeValid
+			game, ok, err := NewEntityTransformer().TransformEvent(event)
+			if tc.wantError == "" {
+				require.NoError(t, err)
+				require.True(t, ok)
+				assert.Equal(t, time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC), game.GameModel.ScheduledAt)
+				return
+			}
+			require.EqualError(t, err, tc.wantError)
+			assert.False(t, ok)
+			assert.Equal(t, 16, game.HomeTeamExternalId)
+			assert.Equal(t, 9, game.AwayTeamExternalId)
+			assert.Equal(t, "MIN", game.HomeTeamStat.TeamModel.Alias)
+			assert.Equal(t, "GSW", game.AwayTeamStat.TeamModel.Alias)
+		})
+	}
+}
+
 func TestEntityTransformer_MapBoxScore_Fixture(t *testing.T) {
 	game := fixtureGameWithBoxScore(t)
 
@@ -278,10 +329,14 @@ func TestEntityTransformer_MapBoxScore_ReturnsErrorOnMissingLabel(t *testing.T) 
 
 func TestEntityTransformer_MapBoxScore_ReturnsErrorOnStatsLengthMismatch(t *testing.T) {
 	labels := []string{"MIN", "PTS", "REB", "AST", "TO", "STL", "BLK", "FG", "+/-"}
+	summary := manualSummary(labels, []string{"20", "10", "5", "4", "3", "2", "1", "4-8", "+2"})
+	home := &summary.Boxscore.Players[0].Statistics[0]
+	home.Athletes = append(home.Athletes, AthleteStatsEntity{Stats: []string{"20", "10"}})
 
 	game := manualGame()
-	err := NewEntityTransformer().MapBoxScore(manualSummary(labels, []string{"20", "10"}), &game)
+	err := NewEntityTransformer().MapBoxScore(summary, &game)
 	require.ErrorContains(t, err, "stats length 2 != labels 9")
+	assert.Nil(t, game.HomeTeamStat.PlayerStats)
 }
 
 func TestEntityTransformer_MapBoxScore_ReturnsErrorOnUnknownTeam(t *testing.T) {
@@ -305,7 +360,7 @@ func TestEntityTransformer_MapBoxScore_KeepsAvailableTeam(t *testing.T) {
 	err := NewEntityTransformer().MapBoxScore(summary, &game)
 	require.NoError(t, err)
 	require.Len(t, game.HomeTeamStat.PlayerStats, 1)
-	require.Empty(t, game.AwayTeamStat.PlayerStats)
+	assert.Nil(t, game.AwayTeamStat.PlayerStats)
 }
 
 func TestEntityTransformer_VerifyTotals_Fixture(t *testing.T) {
@@ -422,7 +477,7 @@ func TestEntityTransformer_MapBoxScore_SkipsDidNotPlayEvenWithStats(t *testing.T
 
 	game := manualGame()
 	require.NoError(t, NewEntityTransformer().MapBoxScore(summary, &game))
-	assert.Empty(t, game.HomeTeamStat.PlayerStats)
+	assert.Equal(t, []players.PlayerStatisticEntity{}, game.HomeTeamStat.PlayerStats)
 	assert.Len(t, game.AwayTeamStat.PlayerStats, 1)
 }
 
@@ -432,8 +487,8 @@ func TestEntityTransformer_MapBoxScore_SkipsBenchedWithDashMinutes(t *testing.T)
 
 	game := manualGame()
 	require.NoError(t, NewEntityTransformer().MapBoxScore(summary, &game))
-	assert.Empty(t, game.HomeTeamStat.PlayerStats)
-	assert.Empty(t, game.AwayTeamStat.PlayerStats)
+	assert.Equal(t, []players.PlayerStatisticEntity{}, game.HomeTeamStat.PlayerStats)
+	assert.Equal(t, []players.PlayerStatisticEntity{}, game.AwayTeamStat.PlayerStats)
 }
 
 // BOS - NYK 23.10.2026: Pacome Dadiet (5211983) пришёл с didNotPlay=false и минутами "--".
@@ -480,6 +535,36 @@ func TestEntityTransformer_MapAthleteBio_ReturnsErrorOnInvalidDate(t *testing.T)
 func TestTeamCode(t *testing.T) {
 	for in, want := range map[string]string{"GS": "GSW", "UTAH": "UTA", "MIN": "MIN", "": ""} {
 		assert.Equal(t, want, teamCode(in), "input %q", in)
+	}
+}
+
+// TestSummaryCompetitionVerifyTeams проверяет стороны, номера и счёт команд протокола.
+func TestSummaryCompetitionVerifyTeams(t *testing.T) {
+	game := manualGame()
+	home := CompetitorEntity{HomeAway: "home", Team: TeamEntity{Id: "16"}, Score: "0"}
+	away := CompetitorEntity{HomeAway: "away", Team: TeamEntity{Id: "9"}, Score: "0"}
+	unknownSide, wrongTeam, wrongScore := away, away, away
+	unknownSide.HomeAway, wrongTeam.Team.Id, wrongScore.Score = "visitor", "10", "1"
+	for _, tc := range []struct {
+		name string
+		rows []CompetitorEntity
+		err  games.ProtocolError
+	}{
+		{"reverse order", []CompetitorEntity{away, home}, ""},
+		{"missing side", []CompetitorEntity{home}, "summary competitors missing"},
+		{"unknown side", []CompetitorEntity{home, unknownSide}, "unknown summary side"},
+		{"duplicate side", []CompetitorEntity{home, home}, "summary team or score mismatch"},
+		{"wrong team", []CompetitorEntity{home, wrongTeam}, "summary team or score mismatch"},
+		{"wrong score", []CompetitorEntity{home, wrongScore}, "summary team or score mismatch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (SummaryCompetition{Competitors: tc.rows}).verifyTeams(game)
+			if tc.err == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tc.err)
+		})
 	}
 }
 

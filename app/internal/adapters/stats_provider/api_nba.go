@@ -71,15 +71,11 @@ func (a ApiNbaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time) ([
 			}
 			continue
 		}
-		date := day.Format(time.DateOnly)
-		response, err := a.client.Games(0, date, "", "", "", "")
+		dailyGames, err := a.gamesForDay(day)
 		if err != nil {
-			return nil, fmt.Errorf("games for %s: %w", date, err)
+			return nil, err
 		}
-		if len(response.Errors) > 0 || response.Response == nil || response.Results != len(response.Response) {
-			return nil, fmt.Errorf("invalid games response for %s", date)
-		}
-		for _, raw := range response.Response {
+		for _, raw := range dailyGames {
 			if raw.Status.Short != 3 {
 				continue
 			}
@@ -107,7 +103,7 @@ func (a ApiNbaStatsProviderAdapter) EnrichGameStats(game games.GameStatEntity) (
 		return games.GameStatEntity{}, fmt.Errorf("PlayersStatistics with %v from %s returned error: %w", gameId, reflect.TypeOf(a.client), err)
 	}
 
-	err = a.entityTransformer.MapPlayerStatistics(playerStatsResponse, game.HomeTeamExternalId, game.AwayTeamExternalId, &game)
+	err = a.entityTransformer.MapPlayerStatistics(playerStatsResponse, &game)
 	if err != nil {
 		return games.GameStatEntity{}, fmt.Errorf("MapPlayerStatistics returned error: %w", err)
 	}
@@ -121,6 +117,18 @@ func NewApiNbaStatsProviderAdapter(client api_nba.ClientInterface, options ports
 		client:            client,
 		entityTransformer: api_nba.NewEntityTransformer(),
 	}
+}
+
+func (a ApiNbaStatsProviderAdapter) gamesForDay(day time.Time) ([]api_nba.GameEntity, error) {
+	date := day.Format(time.DateOnly)
+	response, err := a.client.Games(0, date, "", "", "", "")
+	if err != nil {
+		return nil, fmt.Errorf("games for %s: %w", date, err)
+	}
+	if len(response.Errors) > 0 || response.Response == nil || response.Results != len(response.Response) {
+		return nil, fmt.Errorf("invalid games response for %s", date)
+	}
+	return response.Response, nil
 }
 
 func skipNBADate(day, to, now time.Time) bool {

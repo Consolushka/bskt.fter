@@ -29,30 +29,41 @@ func uniqueGames(entries []calendarEntry, scope string, options ports.PollOption
 			unique = append(unique, entry)
 			continue
 		}
-		prior := unique[index].game
-		if entry.periods != unique[index].periods || entry.reason != "" || !game.GameModel.ScheduledAt.Equal(prior.GameModel.ScheduledAt) ||
-			game.HomeTeamExternalId != prior.HomeTeamExternalId || game.AwayTeamExternalId != prior.AwayTeamExternalId ||
-			game.GameModel.Duration != prior.GameModel.Duration ||
-			game.HomeTeamStat.GameTeamStatModel.Score != prior.HomeTeamStat.GameTeamStatModel.Score ||
-			game.AwayTeamStat.GameTeamStatModel.Score != prior.AwayTeamStat.GameTeamStatModel.Score {
-			unique[index].reason = "conflicting calendar entries"
-		}
+		unique[index].checkCopy(entry)
 	}
 	result := make([]games.GameStatEntity, 0, len(unique))
 	for _, entry := range unique {
-		game := entry.game
-		switch {
-		case entry.reason != "":
-			skip(options, scope, game, entry.reason)
-		case game.GameModel.ScheduledAt.IsZero():
-			skip(options, scope, game, "invalid game start time")
-		case game.HomeTeamExternalId <= 0 || game.AwayTeamExternalId <= 0 || game.HomeTeamExternalId == game.AwayTeamExternalId:
-			skip(options, scope, game, "invalid team IDs")
-		default:
-			result = append(result, game)
+		if reason := entry.skipReason(); reason != "" {
+			skip(options, scope, entry.game, reason)
+			continue
 		}
+		result = append(result, entry.game)
 	}
 	return result
+}
+
+func (e *calendarEntry) checkCopy(other calendarEntry) {
+	prior, game := e.game, other.game
+	if other.periods != e.periods || other.reason != "" || !game.GameModel.ScheduledAt.Equal(prior.GameModel.ScheduledAt) ||
+		game.HomeTeamExternalId != prior.HomeTeamExternalId || game.AwayTeamExternalId != prior.AwayTeamExternalId ||
+		game.GameModel.Duration != prior.GameModel.Duration ||
+		game.HomeTeamStat.GameTeamStatModel.Score != prior.HomeTeamStat.GameTeamStatModel.Score ||
+		game.AwayTeamStat.GameTeamStatModel.Score != prior.AwayTeamStat.GameTeamStatModel.Score {
+		e.reason = "conflicting calendar entries"
+	}
+}
+
+func (e calendarEntry) skipReason() string {
+	switch {
+	case e.reason != "":
+		return e.reason
+	case e.game.GameModel.ScheduledAt.IsZero():
+		return "invalid game start time"
+	case !e.game.HasValidExternalTeamIDs():
+		return "invalid team IDs"
+	default:
+		return ""
+	}
 }
 
 func skip(options ports.PollOptions, scope string, game games.GameStatEntity, reason string) {

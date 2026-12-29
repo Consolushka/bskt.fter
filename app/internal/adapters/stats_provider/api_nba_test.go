@@ -188,13 +188,15 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		adapter := NewApiNbaStatsProviderAdapter(mockClient, ports.PollOptions{})
 
 		date := time.Date(2024, 2, 14, 0, 0, 0, 0, time.UTC)
-		mockClient.EXPECT().
-			Games(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-			Return(api_nba.GamesResponse{}, errors.New("api error")).AnyTimes()
-
-		games, err := adapter.GetGamesStatsByPeriod(date, date)
-		require.Error(t, err)
-		assert.Empty(t, games)
+		unavailable := errors.New("api error")
+		gomock.InOrder(
+			mockClient.EXPECT().Games(0, "2024-02-14", "", "", "", "").Return(api_nba.GamesResponse{Response: []api_nba.GameEntity{}}, nil),
+			mockClient.EXPECT().Games(0, "2024-02-15", "", "", "", "").Return(api_nba.GamesResponse{}, unavailable),
+		)
+		games, err := adapter.GetGamesStatsByPeriod(date, date.AddDate(0, 0, 2))
+		require.ErrorIs(t, err, unavailable)
+		require.ErrorContains(t, err, "games for 2024-02-15")
+		assert.Nil(t, games)
 	})
 }
 
@@ -284,6 +286,22 @@ func TestNBAResults(t *testing.T) {
 		client.EXPECT().Games(0, "2026-01-01", "", "", "", "").Return(api_nba.GamesResponse{Results: tc.total, Response: make([]api_nba.GameEntity, tc.n)}, nil)
 		_, err := adapter.GetGamesStatsByPeriod(day, day.Add(time.Hour))
 		require.Equal(t, tc.n == tc.total, err == nil)
+	}
+	for _, tc := range []struct {
+		name     string
+		response api_nba.GamesResponse
+	}{
+		{name: "missing response"},
+		{name: "provider errors", response: api_nba.GamesResponse{Errors: []any{"secret"}, Response: []api_nba.GameEntity{}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := api_nba.NewMockClientInterface(gomock.NewController(t))
+			adapter := NewApiNbaStatsProviderAdapter(client, ports.PollOptions{})
+			client.EXPECT().Games(0, "2026-01-01", "", "", "", "").Return(tc.response, nil)
+			games, err := adapter.GetGamesStatsByPeriod(day, day)
+			require.EqualError(t, err, "invalid games response for 2026-01-01")
+			assert.Nil(t, games)
+		})
 	}
 	var skipped []time.Time
 	adapter := NewApiNbaStatsProviderAdapter(api_nba.NewMockClientInterface(gomock.NewController(t)), ports.PollOptions{OnSkippedDate: func(d time.Time) { skipped = append(skipped, d) }})

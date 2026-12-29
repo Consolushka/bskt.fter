@@ -27,6 +27,11 @@ func (e *GameStatEntity) AssignTeams(home, away teams.TeamModel) {
 	e.GameModel.Title = home.Alias + " - " + away.Alias
 }
 
+// HasValidExternalTeamIDs проверяет, что номера команд у источника положительны и различны.
+func (g GameStatEntity) HasValidExternalTeamIDs() bool {
+	return g.HomeTeamExternalId > 0 && g.AwayTeamExternalId > 0 && g.HomeTeamExternalId != g.AwayTeamExternalId
+}
+
 // GameIdentity хранит известные стороны и источник ранее сохранённой игры.
 type GameIdentity struct {
 	// HomeTeamId равен нулю, если в базе нет строки хозяев.
