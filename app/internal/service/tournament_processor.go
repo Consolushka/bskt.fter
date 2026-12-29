@@ -105,6 +105,9 @@ func (t TournamentProcessor) ProcessByPeriod(from, to time.Time) (int, error) {
 			continue
 		}
 		created, saveErr := t.persistenceService.SaveGame(gameEntity, t.teamIdScope)
+		if errors.Is(saveErr, errReadSavedGame) {
+			return len(savedGames), saveErr
+		}
 		if saveErr != nil {
 			var conflict *AmbiguousPlayerError
 			errors.As(saveErr, &conflict)

@@ -109,7 +109,7 @@ func TestTournamentsOrchestrator_ProcessAll(t *testing.T) {
 
 // TestPollLog проверяет статус, исходный интервал и число уже сохранённых игр после сбоя.
 func TestPollLog(t *testing.T) {
-	for _, test := range []string{"home", "away", "exists", "identity", "incomplete", "malformed", "empty", "manual", "planned"} {
+	for _, test := range []string{"home", "away", "exists", "identity", "race read", "race conflict", "incomplete", "malformed", "empty", "manual", "planned"} {
 		t.Run(test, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			logs := tournament_poll_logs_repo.NewMockTournamentPollLogsRepo(ctrl)
@@ -146,17 +146,28 @@ func TestPollLog(t *testing.T) {
 				count = 1
 				expected = failure
 				game := `{"id":391053,"date":"2026-12-24T11:00:00Z","status":{"short":"FT"},"league":{"id":12},"teams":{"home":{"id":813},"away":{"id":814}}}`
-				body = `{"response":[` + game + "," + strings.Replace(game, "391053", "391054", 1) + "]}"
-				expectReadFailure(teamsRepo, gamesRepo, test, failure)
+				second := strings.NewReplacer("391053", "391054", "11:00", "15:00").Replace(game)
+				body = `{"response":[` + game + "," + second + "]}"
+				expectGameReads(teamsRepo, gamesRepo, test, failure)
 				pr.EXPECT().ListByExternalIds(providers.ApiBasketball, []string{"1", "2"})
 				persistence.EXPECT().SaveGame(gomock.Any(), providers.ApiBasketball).Return(true, nil)
 				aggregator.EXPECT().NotifyGameImported(uint(42))
+				if test == "race read" || test == "race conflict" {
+					if test == "race conflict" {
+						status, expected = tournament_poll_logs.StatusSuccess, nil
+					}
+					m := newSaveMocks(t, 1, false)
+					pr.EXPECT().ListByExternalIds(providers.ApiBasketball, []string{"1", "2"})
+					persistence.EXPECT().SaveGame(gomock.Any(), providers.ApiBasketball).DoAndReturn(m.service.SaveGame)
+					m.games.EXPECT().CreateIfAbsent(gomock.Any()).Return(games.GameModel{}, false, nil)
+					m.games.EXPECT().GetIdentity(gomock.Any()).Return(games.GameIdentity{HomeTeamId: 99}, expected)
+				}
 			}
 			stats := readProviderData(t, "api_basketball/testdata/players_statistics.json")
 			var dates []string
 			usePollTransport(t, func(r *http.Request) string {
 				if r.URL.Path == "/games/statistics/players" {
-					return stats
+					return strings.ReplaceAll(stats, "391053", r.URL.Query().Get("id"))
 				}
 				if tournament.Provider.ProviderName == providers.Sportoteka {
 					start := "2026-12-24"
@@ -369,7 +380,7 @@ func (tc *decoderCase) check(t *testing.T, broken string) {
 	require.Equal(t, 2, calls)
 }
 
-func expectReadFailure(tr *teams_repo.MockTeamsRepo, gr *games_repo.MockGamesRepo, stage string, failure error) {
+func expectGameReads(tr *teams_repo.MockTeamsRepo, gr *games_repo.MockGamesRepo, stage string, failure error) {
 	home, away := teams.TeamModel{Id: 1, Name: "Home", Alias: "A"}, teams.TeamModel{Id: 2, Name: "Away", Alias: "B"}
 	tr.EXPECT().FindByExternalId(providers.ApiBasketball, 813).Return(home, true, nil)
 	tr.EXPECT().FindByExternalId(providers.ApiBasketball, 814).Return(away, true, nil)
@@ -389,8 +400,10 @@ func expectReadFailure(tr *teams_repo.MockTeamsRepo, gr *games_repo.MockGamesRep
 		gr.EXPECT().Exists(gomock.Any()).Return(false, failure)
 		return
 	}
-	gr.EXPECT().Exists(gomock.Any()).Return(true, nil)
-	gr.EXPECT().GetIdentity(gomock.Any()).Return(games.GameIdentity{}, failure)
+	gr.EXPECT().Exists(gomock.Any()).Return(stage == "identity", nil)
+	if stage == "identity" {
+		gr.EXPECT().GetIdentity(gomock.Any()).Return(games.GameIdentity{}, failure)
+	}
 }
 
 func pollTestConfig() config.ProvidersConfig {

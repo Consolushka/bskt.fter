@@ -47,7 +47,7 @@ func (s PersistenceService) SaveGame(game games.GameStatEntity, scope string) (b
 			if !inserted {
 				identity, readErr := gr.GetIdentity(game.GameModel)
 				if readErr != nil {
-					return fmt.Errorf("read saved game: %w", readErr)
+					return fmt.Errorf("%w: %w", errReadSavedGame, readErr)
 				}
 				return identity.Check(game, scope)
 			}
@@ -75,6 +75,8 @@ func (s PersistenceService) SaveGame(game games.GameStatEntity, scope string) (b
 }
 
 var _ PersistenceServiceInterface = (*PersistenceService)(nil)
+
+var errReadSavedGame = errors.New("read saved game")
 
 func validateGame(game games.GameStatEntity, scope string) error {
 	if game.GameModel.ScheduledAt.IsZero() {
