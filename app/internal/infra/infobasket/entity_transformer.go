@@ -25,17 +25,9 @@ func (e *EntityTransformer) Transform(game GameBoxScoreResponse) (games.GameStat
 	if err != nil || game.HasTime != nil && !*game.HasTime || game.GameTime == "--:--" {
 		return games.GameStatEntity{}, errors.New("invalid game start time")
 	}
-	var sides [2]*TeamBoxScoreDto
-	for i := range game.GameTeams {
-		team := &game.GameTeams[i]
-		n := team.TeamNumber - 1
-		if n < 0 || n > 1 || sides[n] != nil || team.TeamID <= 0 {
-			return games.GameStatEntity{}, errors.New("invalid team block")
-		}
-		sides[n] = team
-	}
-	if sides[0] == nil || sides[1] == nil || sides[0].TeamID == sides[1].TeamID {
-		return games.GameStatEntity{}, errors.New("missing or duplicate team")
+	sides, err := game.checkedSides()
+	if err != nil {
+		return games.GameStatEntity{}, err
 	}
 	home, err := e.transformTeam(*sides[0], sides[1].Score)
 	if err != nil {
@@ -50,6 +42,22 @@ func (e *EntityTransformer) Transform(game GameBoxScoreResponse) (games.GameStat
 		GameModel:    games.GameModel{ScheduledAt: at, Duration: duration},
 		HomeTeamStat: home, AwayTeamStat: away, HomeTeamExternalId: sides[0].TeamID, AwayTeamExternalId: sides[1].TeamID,
 	}, nil
+}
+
+func (g GameBoxScoreResponse) checkedSides() ([2]*TeamBoxScoreDto, error) {
+	var sides [2]*TeamBoxScoreDto
+	for i := range g.GameTeams {
+		team := &g.GameTeams[i]
+		n := team.TeamNumber - 1
+		if n < 0 || n > 1 || sides[n] != nil || team.TeamID <= 0 {
+			return sides, errors.New("invalid team block")
+		}
+		sides[n] = team
+	}
+	if sides[0] == nil || sides[1] == nil || sides[0].TeamID == sides[1].TeamID {
+		return sides, errors.New("missing or duplicate team")
+	}
+	return sides, nil
 }
 
 func (e *EntityTransformer) transformTeam(team TeamBoxScoreDto, opponentScore int) (teams.TeamStatEntity, error) {

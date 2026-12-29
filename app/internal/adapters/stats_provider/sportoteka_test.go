@@ -135,6 +135,40 @@ func TestSportotekaProtocol(t *testing.T) {
 	}
 }
 
+// TestSportotekaUniqueGames проверяет порядок первых появлений и единственное предупреждение на конфликт.
+func TestSportotekaUniqueGames(t *testing.T) {
+	entry := providerFixture[sportoteka.CalendarResponse](t, "sportoteka/testdata/calendar.json").Items[0]
+	partial, next, conflict := entry, entry, entry
+	partial.Game.Score1 = nil
+	next.Game.Id++
+	conflict.Team1.TeamId++
+	var reasons []string
+	adapter := NewSportotekaStatsProvider(nil, "tag", 2026, ports.PollOptions{OnSkippedGame: func(_ string, _ games.GameStatEntity, reason string) {
+		reasons = append(reasons, reason)
+	}})
+	for _, copies := range [][]sportoteka.CalendarGameEntity{{partial, next, entry}, {entry, next, partial}} {
+		require.Equal(t, []sportoteka.CalendarGameEntity{entry, next}, adapter.uniqueGames(copies))
+		require.Empty(t, reasons)
+		require.Equal(t, []sportoteka.CalendarGameEntity{next}, adapter.uniqueGames(append(copies, conflict, conflict)))
+		require.Equal(t, []string{"conflicting calendar entries"}, reasons)
+		reasons = nil
+	}
+}
+
+// TestReconcileSportGame проверяет, что счёт из календаря дополняет только согласованный протокол.
+func TestReconcileSportGame(t *testing.T) {
+	entry := providerFixture[sportoteka.CalendarResponse](t, "sportoteka/testdata/calendar.json").Items[0]
+	box := providerFixture[sportoteka.GameBoxScoreResponse](t, "sportoteka/testdata/boxscore.json").Result
+	box.Game.Score1 = nil
+	box.Game.Score2 = new(int)
+	require.ErrorContains(t, reconcileSportGame(entry, &box), "scores disagree")
+	require.Nil(t, box.Game.Score1)
+	box.Game.Score2 = nil
+	require.NoError(t, reconcileSportGame(entry, &box))
+	require.Equal(t, entry.Game.Score1, box.Game.Score1)
+	require.Equal(t, entry.Game.Score2, box.Game.Score2)
+}
+
 func providerFixture[T any](t *testing.T, name string) T {
 	t.Helper()
 	data, err := os.ReadFile("../../infra/" + name)

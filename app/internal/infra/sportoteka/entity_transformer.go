@@ -33,27 +33,9 @@ func (e *EntityTransformer) Transform(game GameBoxScoreEntity) (games.GameStatEn
 	if game.Team1.TeamId <= 0 || game.Team2.TeamId <= 0 || game.Team1.TeamId == game.Team2.TeamId {
 		return games.GameStatEntity{}, errors.New("invalid team IDs")
 	}
-	var sides [2]*TeamBoxScoreEntity
-	for i := range game.Teams {
-		team := &game.Teams[i]
-		if team.TeamNumber == 0 {
-			continue
-		}
-		n := team.TeamNumber - 1
-		if n < 0 || n > 1 || sides[n] != nil {
-			return games.GameStatEntity{}, errors.New("unexpected or repeated side")
-		}
-		sides[n] = team
-	}
-	for n, header := range []TeamInfoEntity{game.Team1, game.Team2} {
-		team := sides[n]
-		if team == nil || team.TeamId != header.TeamId {
-			return games.GameStatEntity{}, errors.New("missing or mismatched team")
-		}
-		score := []*int{g.Score1, g.Score2}[n]
-		if team.Total.Points == nil || score != nil && *team.Total.Points != *score {
-			return games.GameStatEntity{}, errors.New("missing or mismatched team points")
-		}
+	sides, err := game.checkedSides()
+	if err != nil {
+		return games.GameStatEntity{}, err
 	}
 	home, homeErr := e.teamTransform(game.Team1, *sides[0], *sides[1].Total.Points)
 	away, awayErr := e.teamTransform(game.Team2, *sides[1], *sides[0].Total.Points)
@@ -70,6 +52,32 @@ func (g GameInfoEntity) ValidTime() bool {
 }
 
 var errMissingStats = errors.New("missing player stats")
+
+func (g GameBoxScoreEntity) checkedSides() ([2]*TeamBoxScoreEntity, error) {
+	var sides [2]*TeamBoxScoreEntity
+	for i := range g.Teams {
+		team := &g.Teams[i]
+		if team.TeamNumber == 0 {
+			continue
+		}
+		n := team.TeamNumber - 1
+		if n < 0 || n > 1 || sides[n] != nil {
+			return sides, errors.New("unexpected or repeated side")
+		}
+		sides[n] = team
+	}
+	for n, header := range []TeamInfoEntity{g.Team1, g.Team2} {
+		team := sides[n]
+		if team == nil || team.TeamId != header.TeamId {
+			return sides, errors.New("missing or mismatched team")
+		}
+		score := []*int{g.Game.Score1, g.Game.Score2}[n]
+		if team.Total.Points == nil || score != nil && *team.Total.Points != *score {
+			return sides, errors.New("missing or mismatched team points")
+		}
+	}
+	return sides, nil
+}
 
 func (e *EntityTransformer) teamTransform(info TeamInfoEntity, team TeamBoxScoreEntity, opponent int) (teams.TeamStatEntity, error) {
 	// Пустой срез означает ноль пригодных строк. При ошибке разбора число неизвестно (nil).

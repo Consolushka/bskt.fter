@@ -185,6 +185,41 @@ func TestInfobasketReschedule(t *testing.T) {
 	require.Contains(t, reasons[2], "verify current schedule manually")
 }
 
+// TestInfobasketPeriod проверяет обе границы периода для точного времени и целого дня.
+func TestInfobasketPeriod(t *testing.T) {
+	day := time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)
+	tomorrow := day.AddDate(0, 0, 1)
+	entry := scheduledGame{at: day}
+	require.True(t, entry.inPeriod(day, day))
+	require.False(t, entry.inPeriod(day.Add(time.Second), tomorrow))
+	require.False(t, entry.inPeriod(day.Add(-time.Hour), day.Add(-time.Second)))
+	entry.dayOnly = true
+	require.True(t, entry.inPeriod(day.Add(-time.Hour), day))
+	require.True(t, entry.inPeriod(tomorrow.Add(-time.Second), tomorrow))
+	require.False(t, entry.inPeriod(tomorrow, tomorrow.Add(time.Hour)))
+}
+
+// TestInfobasketMerge проверяет сохранение московской отметки и всех дат при конфликте.
+func TestInfobasketMerge(t *testing.T) {
+	day := time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)
+	first := scheduledGame{at: day, game: games.GameStatEntity{HomeTeamExternalId: 1, AwayTeamExternalId: 2}}
+	stamped := first
+	stamped.moscow = day.Add(time.Hour)
+	for _, copies := range [][]scheduledGame{{first, stamped}, {stamped, first}} {
+		merged, reason := mergeSchedule(copies)
+		require.Empty(t, reason)
+		require.Equal(t, stamped.moscow, merged.moscow)
+	}
+	copies := []scheduledGame{first, first, first, first}
+	copies[1].at = day.AddDate(0, 0, 1)
+	copies[2].at = day.AddDate(0, 0, 2)
+	for range 2 {
+		_, reason := mergeSchedule(copies)
+		require.Equal(t, "conflicting schedules: 2026-09-07 00:00, 2026-09-08 00:00, 2026-09-09 00:00", reason)
+		slices.Reverse(copies)
+	}
+}
+
 func changeInfoProtocol(test string, rows []infobasket.GameScheduleDto, box *infobasket.GameBoxScoreResponse) (int, int, int, error) {
 	expected, warnings, requests := 0, 1, 1
 	var requestErr error

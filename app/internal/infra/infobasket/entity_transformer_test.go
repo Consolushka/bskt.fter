@@ -7,6 +7,30 @@ import (
 	"time"
 )
 
+// TestCheckedSides проверяет распределение команд по сторонам и отбраковку неверных номеров.
+func TestCheckedSides(t *testing.T) {
+	home := TeamBoxScoreDto{TeamNumber: 1, TeamID: 42}
+	away := TeamBoxScoreDto{TeamNumber: 2, TeamID: 43}
+	game := GameBoxScoreResponse{GameTeams: []TeamBoxScoreDto{away, home}}
+	sides, err := game.checkedSides()
+	require.NoError(t, err)
+	require.Equal(t, [2]*TeamBoxScoreDto{&home, &away}, sides)
+	for _, tc := range []struct {
+		teams  []TeamBoxScoreDto
+		reason string
+	}{
+		{[]TeamBoxScoreDto{home}, "missing or duplicate team"},
+		{[]TeamBoxScoreDto{home, home}, "invalid team block"},
+		{[]TeamBoxScoreDto{home, {TeamNumber: 3, TeamID: 43}}, "invalid team block"},
+		{[]TeamBoxScoreDto{home, {TeamNumber: 2}}, "invalid team block"},
+		{[]TeamBoxScoreDto{home, {TeamNumber: 2, TeamID: 42}}, "missing or duplicate team"},
+	} {
+		game.GameTeams = tc.teams
+		_, err = game.checkedSides()
+		require.EqualError(t, err, tc.reason)
+	}
+}
+
 func TestEntityTransformer_Transform(t *testing.T) {
 	transformer := EntityTransformer{}
 

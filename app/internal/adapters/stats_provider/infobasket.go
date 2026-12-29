@@ -54,19 +54,9 @@ func (i InfobasketStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time
 	fresh := sync.OnceValues(func() ([]infobasket.GameScheduleDto, error) {
 		return i.client.ScheduledGames(i.compId)
 	})
-	var schedule []infobasket.GameScheduleDto
-	var err error
-	if i.options.Manual {
-		schedule, err = fresh()
-	} else {
-		resource := cached_remote_resource.NewInfobasketCachedResource(func(int) ([]infobasket.GameScheduleDto, error) { return fresh() }, i.compId, i.leadHost)
-		schedule, err = remote_cache_loader.LoadLocalFile[[]infobasket.GameScheduleDto](resource)
-	}
+	schedule, err := i.loadSchedule(fresh)
 	if err != nil {
-		return nil, fmt.Errorf("read Infobasket schedule: %w", err)
-	}
-	if schedule == nil {
-		return nil, errors.New("missing Infobasket schedule")
+		return nil, err
 	}
 	entries := make(map[calendar.GameID][]scheduledGame)
 	var order []calendar.GameID
@@ -76,7 +66,7 @@ func (i InfobasketStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time
 			skip(i.options, i.TeamIdScope(), entry.game, "invalid schedule date")
 			continue
 		}
-		if entry.at.After(to) || entry.at.Before(from) && (!entry.dayOnly || !entry.at.AddDate(0, 0, 1).After(from)) {
+		if !entry.inPeriod(from, to) {
 			continue
 		}
 		if row.GameID <= 0 {
@@ -113,6 +103,31 @@ type scheduledGame struct {
 	dayOnly bool
 }
 
+func (i InfobasketStatsProviderAdapter) loadSchedule(fresh func() ([]infobasket.GameScheduleDto, error)) ([]infobasket.GameScheduleDto, error) {
+	var schedule []infobasket.GameScheduleDto
+	var err error
+	if i.options.Manual {
+		schedule, err = fresh()
+	} else {
+		resource := cached_remote_resource.NewInfobasketCachedResource(func(int) ([]infobasket.GameScheduleDto, error) { return fresh() }, i.compId, i.leadHost)
+		schedule, err = remote_cache_loader.LoadLocalFile[[]infobasket.GameScheduleDto](resource)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read Infobasket schedule: %w", err)
+	}
+	if schedule == nil {
+		return nil, errors.New("missing Infobasket schedule")
+	}
+	return schedule, nil
+}
+
+func (s scheduledGame) inPeriod(from, to time.Time) bool {
+	if s.dayOnly {
+		return !s.at.After(to) && s.at.AddDate(0, 0, 1).After(from)
+	}
+	return !s.at.Before(from) && !s.at.After(to)
+}
+
 func parseSchedule(row infobasket.GameScheduleDto) (scheduledGame, error) {
 	var entry scheduledGame
 	game := &entry.game
@@ -142,25 +157,29 @@ func parseSchedule(row infobasket.GameScheduleDto) (scheduledGame, error) {
 
 func mergeSchedule(copies []scheduledGame) (scheduledGame, string) {
 	first := copies[0]
-	if first.game.HomeTeamExternalId <= 0 || first.game.AwayTeamExternalId <= 0 || first.game.HomeTeamExternalId == first.game.AwayTeamExternalId {
+	if !first.game.HasValidExternalTeamIDs() {
 		return first, "invalid team IDs"
 	}
-	conflict := false
 	for _, item := range copies[1:] {
-		if item.game.HomeTeamExternalId != first.game.HomeTeamExternalId || item.game.AwayTeamExternalId != first.game.AwayTeamExternalId ||
-			item.dayOnly != first.dayOnly || !item.at.Equal(first.at) {
-			conflict = true
-		}
-		if !item.moscow.IsZero() {
-			if !first.moscow.IsZero() && !item.moscow.Equal(first.moscow) {
-				conflict = true
-			}
-			first.moscow = item.moscow
+		if !first.mergeCopy(item) {
+			return first, conflictingSchedules(copies)
 		}
 	}
-	if !conflict {
-		return first, ""
+	return first, ""
+}
+
+func (s *scheduledGame) mergeCopy(other scheduledGame) bool {
+	if s.game.HomeTeamExternalId != other.game.HomeTeamExternalId || s.game.AwayTeamExternalId != other.game.AwayTeamExternalId ||
+		s.dayOnly != other.dayOnly || !s.at.Equal(other.at) {
+		return false
 	}
+	if s.moscow.IsZero() {
+		s.moscow = other.moscow
+	}
+	return other.moscow.IsZero() || s.moscow.Equal(other.moscow)
+}
+
+func conflictingSchedules(copies []scheduledGame) string {
 	var dates []string
 	for _, item := range copies {
 		dates = append(dates, item.at.Format("2006-01-02 15:04"))
@@ -169,7 +188,7 @@ func mergeSchedule(copies []scheduledGame) (scheduledGame, string) {
 		}
 	}
 	slices.Sort(dates)
-	return first, "conflicting schedules: " + strings.Join(slices.Compact(dates), ", ")
+	return "conflicting schedules: " + strings.Join(slices.Compact(dates), ", ")
 }
 
 func (i InfobasketStatsProviderAdapter) readInfobasket(entry scheduledGame, fresh func() ([]infobasket.GameScheduleDto, error)) (games.GameStatEntity, bool) {
@@ -185,13 +204,8 @@ func (i InfobasketStatsProviderAdapter) readInfobasket(entry scheduledGame, fres
 	if box.GameStatus != 1 {
 		return games.GameStatEntity{}, false
 	}
-	if id := box.Online.GameID; id != nil && strconv.Itoa(*id) != game.ExternalGameId {
-		return reject("box score game ID mismatch")
-	}
-	for _, team := range box.GameTeams {
-		if team.TeamNumber == 1 && team.TeamID != game.HomeTeamExternalId || team.TeamNumber == 2 && team.TeamID != game.AwayTeamExternalId {
-			return reject("box score team ID mismatch")
-		}
+	if err = entry.checkIdentity(box); err != nil {
+		return reject(err.Error())
 	}
 	mapped, err := i.transformer.Transform(box)
 	if err != nil {
@@ -200,16 +214,36 @@ func (i InfobasketStatsProviderAdapter) readInfobasket(entry scheduledGame, fres
 	mapped.ExternalGameId = game.ExternalGameId
 	mapped.RetryDateUTC = game.RetryDateUTC
 	game = mapped
-	// Даты сравнимы, только когда местные и московские часы совпадают.
-	local, err := time.Parse("15.04", box.GameTime)
 	at := mapped.GameModel.ScheduledAt
-	if err == nil && local.Hour() == at.Hour() && local.Minute() == at.Minute() && !entry.moscow.IsZero() && entry.moscow.Format("2006-01-02 15:04") != at.Format("2006-01-02 15:04") {
+	if entry.startConflicts(box.GameTime, at) {
 		if entry.moscow.Format(time.DateOnly) == at.Format(time.DateOnly) {
 			return reject("schedule time mismatch")
 		}
 		return reject(rescheduleReason(entry, &game, fresh))
 	}
 	return mapped, true
+}
+
+func (s scheduledGame) checkIdentity(box infobasket.GameBoxScoreResponse) error {
+	if id := box.Online.GameID; id != nil && strconv.Itoa(*id) != s.game.ExternalGameId {
+		return errors.New("box score game ID mismatch")
+	}
+	for _, team := range box.GameTeams {
+		if team.TeamNumber == 1 && team.TeamID != s.game.HomeTeamExternalId || team.TeamNumber == 2 && team.TeamID != s.game.AwayTeamExternalId {
+			return errors.New("box score team ID mismatch")
+		}
+	}
+	return nil
+}
+
+func (s scheduledGame) startConflicts(localTime string, at time.Time) bool {
+	if s.moscow.IsZero() {
+		return false
+	}
+	// Даты сравнимы, только когда местные и московские часы совпадают.
+	local, err := time.Parse("15.04", localTime)
+	return err == nil && local.Hour() == at.Hour() && local.Minute() == at.Minute() &&
+		s.moscow.Format("2006-01-02 15:04") != at.Format("2006-01-02 15:04")
 }
 
 func rescheduleReason(entry scheduledGame, game *games.GameStatEntity, fresh func() ([]infobasket.GameScheduleDto, error)) string {

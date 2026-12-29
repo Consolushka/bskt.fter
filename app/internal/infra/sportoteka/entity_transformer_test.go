@@ -9,8 +9,27 @@ import (
 	"time"
 )
 
-func intPtr(v int) *int {
-	return &v
+// TestCheckedSides проверяет стороны и обязательный счёт в статистике каждой команды.
+func TestCheckedSides(t *testing.T) {
+	home := TeamBoxScoreEntity{TeamNumber: 1, TeamId: 42, Total: TeamBoxScoreTotalsEntity{Points: intPtr(80)}}
+	away := TeamBoxScoreEntity{TeamNumber: 2, TeamId: 43, Total: TeamBoxScoreTotalsEntity{Points: intPtr(75)}}
+	game := GameBoxScoreEntity{
+		Team1: TeamInfoEntity{TeamId: 42}, Team2: TeamInfoEntity{TeamId: 43},
+		Teams: []TeamBoxScoreEntity{away, {}, home},
+	}
+	sides, err := game.checkedSides()
+	require.NoError(t, err)
+	require.Equal(t, [2]*TeamBoxScoreEntity{&home, &away}, sides)
+	game.Teams = []TeamBoxScoreEntity{home}
+	_, err = game.checkedSides()
+	require.EqualError(t, err, "missing or mismatched team")
+	game.Teams = append(game.Teams, home)
+	_, err = game.checkedSides()
+	require.EqualError(t, err, "unexpected or repeated side")
+	game.Teams[1] = away
+	game.Teams[1].Total.Points = nil
+	_, err = game.checkedSides()
+	require.EqualError(t, err, "missing or mismatched team points")
 }
 
 func TestEntityTransformer_Transform(t *testing.T) {
@@ -233,4 +252,8 @@ func TestEntityTransformer_PlayerTransform(t *testing.T) {
 			t.Errorf("expected %f percentage, got %f", expected, result.GameTeamPlayerStatModel.FieldGoalsPercentage)
 		}
 	})
+}
+
+func intPtr(v int) *int {
+	return &v
 }
