@@ -92,50 +92,62 @@ func parse(args []string, out io.Writer) command {
 	fs.SetOutput(io.Discard)
 	switch args[0] {
 	case "report":
-		stdout := fs.Bool("stdout", false, "")
-		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || !*stdout {
-			return nil
-		}
-		return func(repo repository) (string, error) {
-			err := service.NewPlayerReport(repo).Full(context.Background(), func(pair players.Duplicate) error {
-				return service.WritePlayerPair(out, pair)
-			})
-			if err != nil {
-				return "", fmt.Errorf("player report: %w", err)
-			}
-			return "", nil
-		}
+		return parseReport(fs, args[1:], out)
 	case "distinct":
-		undo := fs.Bool("undo", false, "")
-		if fs.Parse(args[1:]) != nil || fs.NArg() != 2 {
-			return nil
-		}
-		pair, err := players.NewDistinctPair(playerID(fs.Arg(0)), playerID(fs.Arg(1)))
-		if err != nil {
-			return nil
-		}
-		return func(repo repository) (string, error) {
-			return "", repo.SetDistinct(pair.PlayerId1, pair.PlayerId2, !*undo)
-		}
+		return parseDistinct(fs, args[1:])
 	case "link":
-		source := singleValue(fs, "scope")
-		id := singleValue(fs, "external-id")
-		player := singleValue(fs, "player")
-		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
-			return nil
-		}
-		scope, err := players.LinkScope(*source, *id)
-		local := playerID(*player)
-		if err != nil || local == 0 {
-			return nil
-		}
-		return func(repo repository) (string, error) {
-			return "", repo.LinkExternalId(scope, *id, local)
-		}
+		return parseLink(fs, args[1:])
 	case "merge":
 		return parseMerge(fs, args[1:])
 	}
 	return nil
+}
+
+func parseReport(fs *flag.FlagSet, args []string, out io.Writer) command {
+	stdout := fs.Bool("stdout", false, "")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || !*stdout {
+		return nil
+	}
+	return func(repo repository) (string, error) {
+		err := service.NewPlayerReport(repo).Full(context.Background(), func(pair players.Duplicate) error {
+			return service.WritePlayerPair(out, pair)
+		})
+		if err != nil {
+			return "", fmt.Errorf("player report: %w", err)
+		}
+		return "", nil
+	}
+}
+
+func parseDistinct(fs *flag.FlagSet, args []string) command {
+	undo := fs.Bool("undo", false, "")
+	if fs.Parse(args) != nil || fs.NArg() != 2 {
+		return nil
+	}
+	pair, err := players.NewDistinctPair(playerID(fs.Arg(0)), playerID(fs.Arg(1)))
+	if err != nil {
+		return nil
+	}
+	return func(repo repository) (string, error) {
+		return "", repo.SetDistinct(pair.PlayerId1, pair.PlayerId2, !*undo)
+	}
+}
+
+func parseLink(fs *flag.FlagSet, args []string) command {
+	source := singleValue(fs, "scope")
+	id := singleValue(fs, "external-id")
+	player := singleValue(fs, "player")
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return nil
+	}
+	scope, err := players.LinkScope(*source, *id)
+	local := playerID(*player)
+	if err != nil || local == 0 {
+		return nil
+	}
+	return func(repo repository) (string, error) {
+		return "", repo.LinkExternalId(scope, *id, local)
+	}
 }
 
 // Повтор флага не должен молча менять выбранного игрока или источник.
@@ -167,19 +179,16 @@ func parseMerge(fs *flag.FlagSet, args []string) command {
 	var dates []players.SourceDateConfirmation
 	seen := make(map[string]bool)
 	fs.Func("confirm-source-date", "", func(value string) error {
-		source, rest, _ := strings.Cut(value, "/")
-		id, rawDate, _ := strings.Cut(rest, "=")
-		scope, err := players.LinkScope(source, id)
+		confirmation, err := parseSourceDate(value)
 		if err != nil {
-			return fmt.Errorf("invalid confirmation: %w", err)
+			return err
 		}
-		day, err := time.Parse(time.DateOnly, rawDate)
-		key := scope + "/" + id
-		if err != nil || day.Year() == 0 || !players.IsKnownBirthDate(day) || seen[key] {
-			return errors.New("неверное или повторное подтверждение даты")
+		key := confirmation.Scope + "/" + confirmation.ExternalId
+		if seen[key] {
+			return errors.New("duplicate source date confirmation")
 		}
 		seen[key] = true
-		dates = append(dates, players.SourceDateConfirmation{Scope: scope, ExternalId: id, Date: day})
+		dates = append(dates, confirmation)
 		return nil
 	})
 	if fs.Parse(args) != nil || fs.NArg() != 0 || (!*apply && len(dates) > 0) {
@@ -204,6 +213,20 @@ func parseMerge(fs *flag.FlagSet, args []string) command {
 		return fmt.Sprintf("Сохранён игрок %d. Перенесено строк статистики %d, привязок %d, отметок %d.\n",
 			result.KeepId, result.Stats, result.Links, result.Marks), nil
 	}
+}
+
+func parseSourceDate(value string) (players.SourceDateConfirmation, error) {
+	source, rest, _ := strings.Cut(value, "/")
+	id, rawDate, _ := strings.Cut(rest, "=")
+	scope, err := players.LinkScope(source, id)
+	if err != nil {
+		return players.SourceDateConfirmation{}, fmt.Errorf("invalid confirmation: %w", err)
+	}
+	day, err := time.Parse(time.DateOnly, rawDate)
+	if err != nil || day.Year() == 0 || !players.IsKnownBirthDate(day) {
+		return players.SourceDateConfirmation{}, errors.New("invalid source birth date")
+	}
+	return players.SourceDateConfirmation{Scope: scope, ExternalId: id, Date: day}, nil
 }
 
 func formatPlan(p players.MergePlan) string {

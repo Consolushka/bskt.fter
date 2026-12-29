@@ -105,36 +105,13 @@ func NewDuplicateIndex(ctx context.Context, rows []PlayerModel, distinct []Playe
 		if err := searchErr(ctx); err != nil {
 			return nil, err
 		}
-		words := strings.Fields(strings.ToLower(row.FullName))
-		p := &profile{row: row, day: CalendarDay(row.BirthDate), name: []rune(strings.Join(words, " "))}
-		p.keys = nameKeys(words)
-		d.people[row.Id] = p
-		for _, k := range p.keys {
-			d.names[k] = append(d.names[k], row.Id)
-		}
-		if !p.day.IsZero() && len(p.name) != 0 {
-			d.days[p.day] = append(d.days[p.day], row.Id)
-		}
+		d.addPlayer(row)
 	}
 	for _, team := range teams {
 		if err := searchErr(ctx); err != nil {
 			return nil, err
 		}
-		p := d.people[team.PlayerId]
-		if p == nil {
-			continue
-		}
-		if p.teams == nil {
-			p.teams = make(map[uint]PlayerTeam)
-		}
-		if _, ok := p.teams[team.TeamId]; ok {
-			continue
-		}
-		p.teams[team.TeamId] = team
-		if !p.day.IsZero() {
-			k := clubDay{team.TeamId, p.day}
-			d.clubs[k] = append(d.clubs[k], team.PlayerId)
-		}
+		d.addTeam(team)
 	}
 	return d, nil
 }
@@ -199,6 +176,37 @@ type nameKey struct {
 	short    bool
 }
 
+func (d *DuplicateIndex) addPlayer(row PlayerModel) {
+	words := strings.Fields(strings.ToLower(row.FullName))
+	p := &profile{row: row, day: CalendarDay(row.BirthDate), name: []rune(strings.Join(words, " "))}
+	p.keys = nameKeys(words)
+	d.people[row.Id] = p
+	for _, k := range p.keys {
+		d.names[k] = append(d.names[k], row.Id)
+	}
+	if !p.day.IsZero() && len(p.name) != 0 {
+		d.days[p.day] = append(d.days[p.day], row.Id)
+	}
+}
+
+func (d *DuplicateIndex) addTeam(team PlayerTeam) {
+	p := d.people[team.PlayerId]
+	if p == nil {
+		return
+	}
+	if p.teams == nil {
+		p.teams = make(map[uint]PlayerTeam)
+	}
+	if _, ok := p.teams[team.TeamId]; ok {
+		return
+	}
+	p.teams[team.TeamId] = team
+	if !p.day.IsZero() {
+		k := clubDay{team.TeamId, p.day}
+		d.clubs[k] = append(d.clubs[k], team.PlayerId)
+	}
+}
+
 func searchErr(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("duplicate search: %w", err)
@@ -243,19 +251,8 @@ func (d *DuplicateIndex) matches(ctx context.Context, p *profile) (map[uint]Matc
 			if err := searchErr(ctx); err != nil {
 				return err
 			}
-			pair := PlayerPair{p.row.Id, id}
-			if id <= p.row.Id || d.distinct[pair] {
-				continue
-			}
-			if reason.ByTypo && !oneLetterApart(p.name, d.people[id].name) {
-				continue
-			}
-			m := found[id]
-			m.PlayerPair = pair
-			m.ByName = m.ByName || reason.ByName
-			m.ByTypo = m.ByTypo || reason.ByTypo
-			m.ByTeam = m.ByTeam || reason.ByTeam
-			found[id] = m
+			reason.PlayerPair = PlayerPair{p.row.Id, id}
+			d.addMatch(found, reason)
 		}
 		return nil
 	}
@@ -280,6 +277,21 @@ func (d *DuplicateIndex) matches(ctx context.Context, p *profile) (map[uint]Matc
 		}
 	}
 	return found, nil
+}
+
+func (d *DuplicateIndex) addMatch(found map[uint]Match, candidate Match) {
+	first, second := candidate.PlayerId1, candidate.PlayerId2
+	if second <= first || d.distinct[candidate.PlayerPair] {
+		return
+	}
+	if candidate.ByTypo && !oneLetterApart(d.people[first].name, d.people[second].name) {
+		return
+	}
+	previous := found[second]
+	candidate.ByName = previous.ByName || candidate.ByName
+	candidate.ByTypo = previous.ByTypo || candidate.ByTypo
+	candidate.ByTeam = previous.ByTeam || candidate.ByTeam
+	found[second] = candidate
 }
 
 func oneLetterApart(a, b []rune) bool {

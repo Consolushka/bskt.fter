@@ -120,6 +120,13 @@ func NewMergePlan(keep, from PlayerModel, links []PlayerExternalIdModel, marks [
 
 // Check проверяет препятствия и точное соответствие подтверждений текущему плану.
 func (p MergePlan) Check(confirmations []SourceDateConfirmation) error {
+	if err := p.checkRestrictions(); err != nil {
+		return err
+	}
+	return p.checkConfirmations(confirmations)
+}
+
+func (p MergePlan) checkRestrictions() error {
 	if p.Distinct {
 		return ReviewError("игроки отмечены как разные люди, сначала отмените отметку")
 	}
@@ -134,6 +141,10 @@ func (p MergePlan) Check(confirmations []SourceDateConfirmation) error {
 	if p.DateLoss {
 		return ReviewError("будет потеряна дата рождения, поменяйте направление или уточните дату у --keep")
 	}
+	return nil
+}
+
+func (p MergePlan) checkConfirmations(confirmations []SourceDateConfirmation) error {
 	confirmed := make(map[SourceDateConfirmation]bool)
 	for _, c := range confirmations {
 		scope, err := LinkScope(c.Scope, c.ExternalId)

@@ -78,26 +78,14 @@ func (r *PlayerReport) snapshot(ctx context.Context, full bool) (playerSnapshot,
 		if err != nil {
 			return fmt.Errorf("index players: %w", err)
 		}
-		ids := make(map[uint]bool)
-		err = s.index.Walk(ctx, func(m players.Match) error {
-			s.count++
-			if !full {
-				if s.count > DailyPairLimit {
-					s.matches, ids = nil, nil
-					return nil
-				}
-				s.matches = append(s.matches, m)
-			}
-			ids[m.PlayerId1], ids[m.PlayerId2] = true, true
-			return nil
-		})
+		ids, err := s.collectMatches(ctx, full)
 		if err != nil {
-			return fmt.Errorf("compare players: %w", err)
+			return err
 		}
 		if len(ids) == 0 {
 			return nil
 		}
-		s.games, err = reader.ListLastGames(slices.Sorted(maps.Keys(ids)))
+		s.games, err = reader.ListLastGames(ids)
 		if err != nil {
 			return fmt.Errorf("load last games: %w", err)
 		}
@@ -110,4 +98,24 @@ func (r *PlayerReport) snapshot(ctx context.Context, full bool) (playerSnapshot,
 		return playerSnapshot{}, fmt.Errorf("read player report: %w", err)
 	}
 	return s, nil
+}
+
+func (s *playerSnapshot) collectMatches(ctx context.Context, full bool) ([]uint, error) {
+	ids := make(map[uint]bool)
+	err := s.index.Walk(ctx, func(m players.Match) error {
+		s.count++
+		if !full {
+			if s.count > DailyPairLimit {
+				s.matches, ids = nil, nil
+				return nil
+			}
+			s.matches = append(s.matches, m)
+		}
+		ids[m.PlayerId1], ids[m.PlayerId2] = true, true
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("compare players: %w", err)
+	}
+	return slices.Sorted(maps.Keys(ids)), nil
 }

@@ -58,7 +58,9 @@ func TestMergeDates(t *testing.T) {
 			} else {
 				require.Error(t, plan.Check(nil))
 			}
-			if tc.next != nil {
+			if tc.loss {
+				require.ErrorContains(t, plan.Check([]SourceDateConfirmation{confirm}), "будет потеряна дата рождения")
+			} else if tc.next != nil {
 				confirm.Date = *tc.next
 				require.NoError(t, plan.Check([]SourceDateConfirmation{confirm}))
 			} else {

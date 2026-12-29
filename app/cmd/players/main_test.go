@@ -26,7 +26,7 @@ func TestInvalidArguments(t *testing.T) {
 		"merge --keep 1", "merge --keep 1 --from 1", "merge --keep 2147483648 --from 2", "merge --keep 0x10 --from 2", "merge --keep 1 --from 2 3",
 		"merge --keep 1 --from 2 --confirm-source-date API_NBA/1=2000-01-01",
 		"merge --keep 1 --from 2 --from 3 --apply", "link --player 1 --scope ESPN_NBA --external-id 0 --external-id 7",
-		merge + "API_NBA/00123=2000-01-01", merge + "ESPN_NBA/00=2000-01-01", merge + "API_NBA/1=0001-01-01",
+		merge + "API_NBA/00123=2000-01-01", merge + "ESPN_NBA/00=2000-01-01", merge + "API_NBA/1=0001-01-01", merge + "API_NBA/1=0000-01-01",
 		merge + "API_NBA/1=2000-02-30", merge + "API_NBA/1=", merge + "API_NBA/=2000-01-01", merge + "API_NBA/1",
 		merge + "INFOBASKET:Reg/2=2000-01-01 --confirm-source-date INFOBASKET:reg/2=2000-01-02",
 		"link --player 1 --scope API_NBA --external-id 00123", "link --scope ESPN_NBA --external-id 1",
