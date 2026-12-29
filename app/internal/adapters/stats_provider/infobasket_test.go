@@ -98,6 +98,44 @@ func TestInfobasketProtocol(t *testing.T) {
 	}
 }
 
+// TestInfobasketMidnight отличает условную полночь в расписании от назначенной.
+func TestInfobasketMidnight(t *testing.T) {
+	day := time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)
+	box := providerFixture[infobasket.GameBoxScoreResponse](t, "infobasket/testdata/boxscore.json")
+	for _, tc := range []struct {
+		name, start string
+		hasTime     bool
+		conflict    bool
+	}{
+		{"unknown", "00:00", false, false},
+		{"placeholder", "--:--", true, false},
+		{"scheduled", "00:00", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := providerFixture[[]infobasket.GameScheduleDto](t, "infobasket/testdata/schedule.json")
+			rows[0].HasTime, rows[0].GameTime = &tc.hasTime, tc.start
+			rows[0].GameDateTimeMoscow = "/Date(1788728400000)/"
+			client := infobasket.NewMockClientInterface(gomock.NewController(t))
+			client.EXPECT().ScheduledGames(1).Return(rows, nil)
+			client.EXPECT().BoxScore("1085057").Return(box, nil)
+			var reasons []string
+			adapter := NewInfobasketStatsProviderAdapter(client, 1, "reg", ports.PollOptions{Manual: true, OnSkippedGame: func(_ string, _ games.GameStatEntity, reason string) {
+				reasons = append(reasons, reason)
+			}})
+			result, err := adapter.GetGamesStatsByPeriod(day, day.Add(23*time.Hour))
+			require.NoError(t, err)
+			if tc.conflict {
+				require.Equal(t, []string{"schedule time mismatch"}, reasons)
+				require.Empty(t, result)
+				return
+			}
+			require.Empty(t, reasons)
+			require.Len(t, result, 1)
+			require.Equal(t, day.Add(20*time.Hour+30*time.Minute), result[0].GameModel.ScheduledAt)
+		})
+	}
+}
+
 // TestInfobasketReschedule проверяет одно уточнение расписания для двух переносов.
 func TestInfobasketReschedule(t *testing.T) {
 	rows := providerFixture[[]infobasket.GameScheduleDto](t, "infobasket/testdata/schedule.json")

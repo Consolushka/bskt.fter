@@ -125,9 +125,10 @@ func parseSchedule(row infobasket.GameScheduleDto) (scheduledGame, error) {
 	}
 	game.RetryDateUTC = day
 	entry.at, err = time.Parse("02.01.2006 15:04", row.GameDate+" "+row.GameTime)
-	if err != nil || row.HasTime != nil && !*row.HasTime {
+	entry.dayOnly = err != nil || row.HasTime != nil && !*row.HasTime
+	if entry.dayOnly {
 		entry.at = day
-		entry.dayOnly = true
+		return entry, nil
 	}
 	if millis, ok := strings.CutPrefix(row.GameDateTimeMoscow, "/Date("); ok && strings.HasSuffix(millis, ")/") {
 		n, parseErr := strconv.ParseInt(strings.TrimSuffix(millis, ")/"), 10, 64)

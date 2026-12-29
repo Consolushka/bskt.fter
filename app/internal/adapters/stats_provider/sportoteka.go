@@ -109,7 +109,9 @@ func sportFinal(status string) bool { return status == "Result" || status == "Re
 
 func sportGame(entry sportoteka.CalendarGameEntity) games.GameStatEntity {
 	game := games.GameStatEntity{ExternalGameId: strconv.Itoa(int(entry.Game.Id)), HomeTeamExternalId: entry.Team1.TeamId, AwayTeamExternalId: entry.Team2.TeamId}
-	game.GameModel.ScheduledAt = time.Time(entry.Game.ScheduledTime)
+	if entry.Game.ValidTime() {
+		game.GameModel.ScheduledAt = time.Time(entry.Game.ScheduledTime)
+	}
 	game.HomeTeamStat.TeamModel.Name = entry.Team1.Name
 	game.AwayTeamStat.TeamModel.Name = entry.Team2.Name
 	return game
