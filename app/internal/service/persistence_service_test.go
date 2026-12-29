@@ -66,7 +66,7 @@ func TestSaveGameRollback(t *testing.T) {
 				m.games.EXPECT().CreateSource(games.GameSource{GameId: 7, TournamentId: 3, Scope: "API_NBA", ExternalId: "4"}).Return(ports.ErrSourceConflict)
 			default:
 				m.expectInsert(g, 7, 1)
-				m.expectNewPlayers(true)
+				expectNewPlayers(m.players, g, true)
 				var statErr error
 				if stage == "last player" {
 					statErr = failure
@@ -89,10 +89,10 @@ func TestSaveGameRace(t *testing.T) {
 		g := saveInput()
 		m := newSaveMocks(t, 2, false)
 		m.expectInsert(g, 7, 1)
-		m.expectNewPlayers(false)
+		expectNewPlayers(m.players, g, false)
 		m.expectInsert(g, 12, 1)
 		if again {
-			m.expectNewPlayers(false)
+			expectNewPlayers(m.players, g, false)
 		} else {
 			locked := []players.PlayerModel{{Id: 31}, {Id: 32}}
 			gomock.InOrder(
@@ -107,6 +107,20 @@ func TestSaveGameRace(t *testing.T) {
 		require.Equal(t, again, errors.Is(err, errPlayerRace))
 		require.Equal(t, saveInput(), g)
 	}
+}
+
+// TestSaveGameConcurrentInsert проверяет, что после отката повтор видит уже записанный матч.
+func TestSaveGameConcurrentInsert(t *testing.T) {
+	g := saveInput()
+	m := newSaveMocks(t, 2, false)
+	m.expectInsert(g, 7, 1)
+	expectNewPlayers(m.players, g, false)
+	m.games.EXPECT().CreateIfAbsent(g.GameModel).Return(games.GameModel{}, false, nil)
+	m.games.EXPECT().GetIdentity(g.GameModel).Return(games.GameIdentity{HomeTeamId: 1, AwayTeamId: 2, Scope: "API_NBA", ExternalId: "4"}, nil)
+
+	created, err := m.service.SaveGame(g, "API_NBA")
+	require.NoError(t, err)
+	require.False(t, created)
 }
 
 type saveMocks struct {
@@ -140,15 +154,16 @@ func (m *saveMocks) expectInsert(g games.GameStatEntity, id uint, n int) {
 		m.teams.EXPECT().CreateStats(teams.GameTeamStatModel{GameId: id, TeamId: 2}).Times(n))
 }
 
-func (m *saveMocks) expectNewPlayers(created bool) {
+func expectNewPlayers(repo *players_repo.MockPlayersRepo, game games.GameStatEntity, created bool) {
+	home, away := game.HomeTeamStat.PlayerStats[0], game.AwayTeamStat.PlayerStats[0]
 	gomock.InOrder(
-		m.players.EXPECT().ListByExternalIds("API_NBA", []string{"2", "1"}),
-		m.players.EXPECT().ListByNameAndDay("Zed", time.Time{}),
-		m.players.EXPECT().ListByNameAndDay("Aaron", time.Time{}),
-		m.players.EXPECT().CreateIfAbsent(players.PlayerModel{FullName: "Aaron"}).Return(players.PlayerModel{Id: 8}, true, nil),
-		m.players.EXPECT().CreateIfAbsent(players.PlayerModel{FullName: "Zed"}).Return(players.PlayerModel{Id: 9}, true, nil),
-		m.players.EXPECT().LinkIfAbsent("API_NBA", "1", uint(8)).Return(true, nil),
-		m.players.EXPECT().LinkIfAbsent("API_NBA", "2", uint(9)).Return(created, nil))
+		repo.EXPECT().ListByExternalIds("API_NBA", []string{home.PlayerExternalId, away.PlayerExternalId}),
+		repo.EXPECT().ListByNameAndDay(home.PlayerModel.FullName, time.Time{}),
+		repo.EXPECT().ListByNameAndDay(away.PlayerModel.FullName, time.Time{}),
+		repo.EXPECT().CreateIfAbsent(players.PlayerModel{FullName: "Aaron"}).Return(players.PlayerModel{Id: 8}, true, nil),
+		repo.EXPECT().CreateIfAbsent(players.PlayerModel{FullName: "Zed"}).Return(players.PlayerModel{Id: 9}, true, nil),
+		repo.EXPECT().LinkIfAbsent("API_NBA", "1", uint(8)).Return(true, nil),
+		repo.EXPECT().LinkIfAbsent("API_NBA", "2", uint(9)).Return(created, nil))
 }
 
 func saveInput() games.GameStatEntity {

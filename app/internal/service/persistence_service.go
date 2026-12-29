@@ -37,46 +37,50 @@ func (s PersistenceService) SaveGame(game games.GameStatEntity, scope string) (b
 		return false, err
 	}
 
-	for attempt := 0; ; attempt++ {
-		var created bool
-		err = s.tx.Within(func(gr ports.GamesRepo, tr ports.TeamsRepo, pr ports.PlayersRepo) error {
-			saved, inserted, insertErr := gr.CreateIfAbsent(game.GameModel)
-			if insertErr != nil {
-				return fmt.Errorf("create game: %w", insertErr)
-			}
-			if !inserted {
-				identity, readErr := gr.GetIdentity(game.GameModel)
-				if readErr != nil {
-					return fmt.Errorf("%w: %w", errReadSavedGame, readErr)
-				}
-				return identity.Check(game, scope)
-			}
-			source := games.GameSource{GameId: saved.Id, TournamentId: saved.TournamentId, Scope: scope, ExternalId: game.ExternalGameId}
-			if sourceErr := gr.CreateSource(source); sourceErr != nil {
-				return fmt.Errorf("create game source: %w", sourceErr)
-			}
-			for i, side := range []teams.TeamStatEntity{game.HomeTeamStat, game.AwayTeamStat} {
-				stat := side.GameTeamStatModel
-				stat.GameId, stat.TeamId, stat.IsHome = saved.Id, side.TeamModel.Id, i == 0
-				if statErr := tr.CreateStats(stat); statErr != nil {
-					return fmt.Errorf("create team stats: %w", statErr)
-				}
-			}
-			created = true
-			return savePlayers(pr, game, saved.Id, scope, ids)
-		})
-		if attempt != 0 || !errors.Is(err, errPlayerRace) {
-			if err != nil {
-				return false, fmt.Errorf("save game %s: %w", game.ExternalGameId, err)
-			}
-			return created, nil
-		}
+	created, err := s.saveGameOnce(game, scope, ids)
+	if errors.Is(err, errPlayerRace) {
+		return s.saveGameOnce(game, scope, ids)
 	}
+	return created, err
 }
 
 var _ PersistenceServiceInterface = (*PersistenceService)(nil)
 
 var errReadSavedGame = errors.New("read saved game")
+
+func (s PersistenceService) saveGameOnce(game games.GameStatEntity, scope string, ids []string) (bool, error) {
+	var created bool
+	err := s.tx.Within(func(gr ports.GamesRepo, tr ports.TeamsRepo, pr ports.PlayersRepo) error {
+		saved, inserted, insertErr := gr.CreateIfAbsent(game.GameModel)
+		if insertErr != nil {
+			return fmt.Errorf("create game: %w", insertErr)
+		}
+		if !inserted {
+			identity, readErr := gr.GetIdentity(game.GameModel)
+			if readErr != nil {
+				return fmt.Errorf("%w: %w", errReadSavedGame, readErr)
+			}
+			return identity.Check(game, scope)
+		}
+		source := games.GameSource{GameId: saved.Id, TournamentId: saved.TournamentId, Scope: scope, ExternalId: game.ExternalGameId}
+		if sourceErr := gr.CreateSource(source); sourceErr != nil {
+			return fmt.Errorf("create game source: %w", sourceErr)
+		}
+		for i, side := range []teams.TeamStatEntity{game.HomeTeamStat, game.AwayTeamStat} {
+			stat := side.GameTeamStatModel
+			stat.GameId, stat.TeamId, stat.IsHome = saved.Id, side.TeamModel.Id, i == 0
+			if statErr := tr.CreateStats(stat); statErr != nil {
+				return fmt.Errorf("create team stats: %w", statErr)
+			}
+		}
+		created = true
+		return savePlayers(pr, game, saved.Id, scope, ids)
+	})
+	if err != nil {
+		return false, fmt.Errorf("save game %s: %w", game.ExternalGameId, err)
+	}
+	return created, nil
+}
 
 func validateGame(game games.GameStatEntity, scope string) error {
 	if game.GameModel.ScheduledAt.IsZero() {

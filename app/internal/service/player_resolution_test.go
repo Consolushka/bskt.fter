@@ -1,10 +1,13 @@
 package service
 
 import (
+	"IMP/app/internal/adapters/players_repo"
 	"IMP/app/internal/core/players"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,6 +41,7 @@ func TestPlayerResolution(t *testing.T) {
 			p := &g.HomeTeamStat.PlayerStats[0]
 			p.PlayerExternalId = tc.id
 			p.PlayerModel.BirthDate = tc.day
+			g.AwayTeamStat.PlayerStats[0].PlayerModel.BirthDate = day
 			m.expectInsert(g, 7, 1)
 			owners := map[string]players.PlayerModel{"1": {Id: 77}}
 			links := []players.PlayerExternalIdModel{{PlayerId: 77, Scope: "API_NBA", ExternalId: "1"}, {PlayerId: 42, Scope: "API_NBA", ExternalId: "3", ConfirmedSourceBirthDate: &other}}
@@ -69,11 +73,37 @@ func TestPlayerResolution(t *testing.T) {
 			if tc.conflict {
 				var conflict *AmbiguousPlayerError
 				require.ErrorAs(t, err, &conflict)
+				if len(tc.matches) > 1 {
+					require.Equal(t, []uint{42, 43}, conflict.PlayerIDs)
+				}
 			} else {
 				require.NoError(t, err)
 			}
 			require.Equal(t, !tc.conflict, created)
 		})
+	}
+}
+
+// TestFindPlayerFailure проверяет, что сбой поиска по имени не подменяется отсутствием игрока.
+func TestFindPlayerFailure(t *testing.T) {
+	repo := players_repo.NewMockPlayersRepo(gomock.NewController(t))
+	failure := errors.New("read error")
+	repo.EXPECT().ListByExternalIds("API_NBA", []string{"2", "1"})
+	repo.EXPECT().ListByNameAndDay("Zed", time.Time{}).Return(nil, failure)
+	_, _, err := findPlayers(repo, saveInput(), 7, "API_NBA", []string{"2", "1"})
+	require.ErrorIs(t, err, failure)
+}
+
+// TestPlayerInsertOrder проверяет порядок вставок и остановку до статистики при гонке за привязку.
+func TestPlayerInsertOrder(t *testing.T) {
+	g := saveInput()
+	for range 2 {
+		repo := players_repo.NewMockPlayersRepo(gomock.NewController(t))
+		ids, err := rosterIDs(g, "API_NBA")
+		require.NoError(t, err)
+		expectNewPlayers(repo, g, false)
+		require.ErrorIs(t, savePlayers(repo, g, 7, "API_NBA", ids), errPlayerRace)
+		g.HomeTeamStat, g.AwayTeamStat = g.AwayTeamStat, g.HomeTeamStat
 	}
 }
 

@@ -60,6 +60,22 @@ func savePlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint,
 		return err
 	}
 
+	if err := createPendingPlayers(repo, pending); err != nil {
+		return err
+	}
+	if err := linkPlayers(repo, rows, scope); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		row.stat.PlayerId = row.player.Id
+		if statErr := repo.CreateStat(row.stat); statErr != nil {
+			return fmt.Errorf("create player stats for external ID %s: %w", row.external, statErr)
+		}
+	}
+	return nil
+}
+
+func createPendingPlayers(repo ports.PlayersRepo, pending map[playerKey]*players.PlayerModel) error {
 	// Порядок вставок одинаков во всех воркерах, включая матчи с обратным порядком команд.
 	keys := slices.SortedFunc(maps.Keys(pending), func(a, b playerKey) int {
 		if cmp := strings.Compare(a.name, b.name); cmp != 0 {
@@ -77,6 +93,10 @@ func savePlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint,
 		}
 		pending[key].Id = player.Id
 	}
+	return nil
+}
+
+func linkPlayers(repo ports.PlayersRepo, rows []participant, scope string) error {
 	slices.SortStableFunc(rows, func(a, b participant) int { return strings.Compare(a.external, b.external) })
 	for _, row := range rows {
 		if row.linked || row.external == "" {
@@ -88,12 +108,6 @@ func savePlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint,
 		}
 		if !created {
 			return errPlayerRace
-		}
-	}
-	for _, row := range rows {
-		row.stat.PlayerId = row.player.Id
-		if statErr := repo.CreateStat(row.stat); statErr != nil {
-			return fmt.Errorf("create player stats for external ID %s: %w", row.external, statErr)
 		}
 	}
 	return nil
@@ -123,23 +137,10 @@ func findPlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint,
 			match, ok := linked[row.external]
 			row.linked = ok
 			if !ok {
-				if row.key.name == "" || row.external == "" && row.key.day.IsZero() {
-					return nil, nil, ambiguous(scope, "insufficient player data", nil, row.external)
-				}
-				candidates, err := repo.ListByNameAndDay(row.key.name, row.key.day)
+				var err error
+				match, err = findByNameAndDay(repo, scope, row)
 				if err != nil {
-					return nil, nil, fmt.Errorf("find player by name and day: %w", err)
-				}
-				switch len(candidates) {
-				case 0:
-				case 1:
-					match = candidates[0]
-				default:
-					var matches []uint
-					for _, p := range candidates {
-						matches = append(matches, p.Id)
-					}
-					return nil, nil, ambiguous(scope, "multiple matches for name and birth date", matches, row.external)
+					return nil, nil, err
 				}
 			}
 			if match.Id != 0 {
@@ -152,6 +153,27 @@ func findPlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint,
 		}
 	}
 	return rows, existing, nil
+}
+
+func findByNameAndDay(repo ports.PlayersRepo, scope string, row participant) (players.PlayerModel, error) {
+	if row.key.name == "" || row.external == "" && row.key.day.IsZero() {
+		return players.PlayerModel{}, ambiguous(scope, "insufficient player data", nil, row.external)
+	}
+	candidates, err := repo.ListByNameAndDay(row.key.name, row.key.day)
+	if err != nil {
+		return players.PlayerModel{}, fmt.Errorf("find player by name and day: %w", err)
+	}
+	switch len(candidates) {
+	case 0:
+		return players.PlayerModel{}, nil
+	case 1:
+		return candidates[0], nil
+	}
+	var matches []uint
+	for _, p := range candidates {
+		matches = append(matches, p.Id)
+	}
+	return players.PlayerModel{}, ambiguous(scope, "multiple matches for name and birth date", matches, row.external)
 }
 
 func lockPlayers(repo ports.PlayersRepo, existing map[uint]*players.PlayerModel, scope string) (map[uint]map[string]*time.Time, error) {
@@ -227,14 +249,14 @@ func checkPlayer(row participant, links map[string]*time.Time, scope string) err
 	if linked != row.linked {
 		return errPlayerRace
 	}
-	day := players.CalendarDay(row.player.BirthDate)
 	ids := []uint{row.player.Id}
 	if linked {
-		if day.IsZero() || row.key.day.IsZero() || row.key.day.Equal(day) || confirmed != nil && row.key.day.Equal(players.CalendarDay(*confirmed)) {
+		if row.acceptsLinkedBirthDate(confirmed) {
 			return nil
 		}
 		return ambiguous(scope, "birth dates disagree", ids, row.external)
 	}
+	day := players.CalendarDay(row.player.BirthDate)
 	if row.player.FullName != row.key.name || !day.Equal(row.key.day) {
 		return errPlayerRace
 	}
@@ -245,6 +267,12 @@ func checkPlayer(row participant, links map[string]*time.Time, scope string) err
 		return ambiguous(scope, "another ID in the same source", ids, append(slices.Sorted(maps.Keys(links)), row.external)...)
 	}
 	return nil
+}
+
+func (p participant) acceptsLinkedBirthDate(confirmed *time.Time) bool {
+	day := players.CalendarDay(p.player.BirthDate)
+	return day.IsZero() || p.key.day.IsZero() || p.key.day.Equal(day) ||
+		confirmed != nil && p.key.day.Equal(players.CalendarDay(*confirmed))
 }
 
 func ambiguous(scope, reason string, ids []uint, external ...string) error {
