@@ -53,7 +53,7 @@ func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameS
 	businessEntity := games.GameStatEntity{
 		Periods: periods,
 		GameModel: games.GameModel{
-			ScheduledAt: game.Date,
+			ScheduledAt: time.Time(game.Date),
 		},
 		HomeTeamStat: teams.TeamStatEntity{
 			TeamModel: teams.TeamModel{
@@ -80,11 +80,21 @@ func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameS
 	return businessEntity
 }
 
-func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatsResponse, homeTeamId int, awayTeamId int, gameBusinessEntity *games.GameStatEntity) error {
+// MapPlayerStatistics сверяет строки протокола с игрой и распределяет игроков по командам.
+func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatsResponse, game *games.GameStatEntity) error {
+	if len(response.Errors) > 0 {
+		return games.ProtocolError("provider rejected player statistics")
+	}
+	if !game.HasValidExternalTeamIDs() {
+		return games.ProtocolError("invalid team IDs")
+	}
 	homeTeamPlayers := make([]players.PlayerStatisticEntity, 0)
 	awayTeamPlayers := make([]players.PlayerStatisticEntity, 0)
 
 	for _, playerStat := range response.Response {
+		if playerStat.Game.Id <= 0 || strconv.Itoa(playerStat.Game.Id) != game.ExternalGameId {
+			return games.ProtocolError("player statistics refer to another game")
+		}
 		playerStatEntity := players.PlayerStatisticEntity{}
 
 		err := e.mapPlayerStatistic(playerStat, &playerStatEntity)
@@ -93,17 +103,24 @@ func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatsResponse, ho
 		}
 
 		switch playerStat.Team.Id {
-		case homeTeamId:
+		case game.HomeTeamExternalId:
 			homeTeamPlayers = append(homeTeamPlayers, playerStatEntity)
-		case awayTeamId:
+		case game.AwayTeamExternalId:
 			awayTeamPlayers = append(awayTeamPlayers, playerStatEntity)
+		default:
+			return games.ProtocolError("player statistics refer to another team")
 		}
 	}
 
-	gameBusinessEntity.HomeTeamStat.PlayerStats = homeTeamPlayers
-	gameBusinessEntity.AwayTeamStat.PlayerStats = awayTeamPlayers
+	game.HomeTeamStat.PlayerStats = homeTeamPlayers
+	game.AwayTeamStat.PlayerStats = awayTeamPlayers
 
 	return nil
+}
+
+// NewEntityTransformer создаёт преобразователь ответов API Basketball.
+func NewEntityTransformer() EntityTransformer {
+	return EntityTransformer{}
 }
 
 func (e *EntityTransformer) mapPlayerStatistic(player PlayerStatsEntity, playerBusinessEntity *players.PlayerStatisticEntity) error {
@@ -146,8 +163,4 @@ func (e *EntityTransformer) mapPlayerStatistic(player PlayerStatsEntity, playerB
 	}
 
 	return nil
-}
-
-func NewEntityTransformer() EntityTransformer {
-	return EntityTransformer{}
 }

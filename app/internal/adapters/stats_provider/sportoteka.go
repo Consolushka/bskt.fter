@@ -1,85 +1,187 @@
 package stats_provider
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
+	"IMP/app/internal/infra/calendar"
 	"IMP/app/internal/infra/sportoteka"
+	"IMP/app/internal/ports"
+	"errors"
+	"fmt"
 	"strconv"
 	"time"
-
-	compositelogger "github.com/Consolushka/golang.composite_logger/pkg"
 )
 
+// SportotekaStatsProviderAdapter получает календарь и протоколы соревнования.
 type SportotekaStatsProviderAdapter struct {
-	tag  string
-	year int
-
+	tag         string
+	year        int
 	client      sportoteka.ClientInterface
 	transformer sportoteka.EntityTransformer
+	options     ports.PollOptions
 }
 
-func (s SportotekaStatsProviderAdapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
-	// Sportoteka doesn't provide detailed player bio by ID in current client
+// NewSportotekaStatsProvider связывает клиента с соревнованием и сезоном.
+func NewSportotekaStatsProvider(client sportoteka.ClientInterface, tag string, year int, options ports.PollOptions) SportotekaStatsProviderAdapter {
+	return SportotekaStatsProviderAdapter{tag: tag, year: year, client: client, transformer: sportoteka.NewEntityTransformer(), options: options}
+}
+
+// GetPlayerBio не делает запроса, данные игрока уже есть в протоколе.
+func (s SportotekaStatsProviderAdapter) GetPlayerBio(string) (players.PlayerBioEntity, error) {
 	return players.PlayerBioEntity{}, nil
 }
 
+// GetGamesStatsByPeriod запрашивает по одному протоколу на каждую согласованную завершённую игру.
 func (s SportotekaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
-	calendar, err := s.client.Calendar(s.tag, s.year, from, to)
+	entries, err := s.loadCalendar(from, to)
 	if err != nil {
-		return make([]games.GameStatEntity, 0), err
+		return nil, err
 	}
-
-	gamesEntities := make([]games.GameStatEntity, 0, calendar.TotalCount)
-
-	for _, calendarGame := range calendar.Items {
-		if calendarGame.Game.GameStatus != "Result" && calendarGame.Game.GameStatus != "ResultConfirmed" {
-			continue
+	unique := s.uniqueGames(entries)
+	result := make([]games.GameStatEntity, 0, len(unique))
+	for _, entry := range unique {
+		game := sportGame(entry)
+		if s.readSportGame(entry, &game) {
+			result = append(result, game)
 		}
-		gameID := strconv.Itoa(calendarGame.Game.Id)
-		gameBoxScore, err := s.client.BoxScore(gameID)
-		if err != nil {
-			compositelogger.Error("There was an error while fetching game box score", map[string]interface{}{
-				"gameId": calendarGame.Game.Id,
-				"error":  err,
-			})
-			continue
-		}
-
-		if gameBoxScore.Result.Game.GameStatus != "ResultConfirmed" && gameBoxScore.Result.Game.GameStatus != "Result" {
-			continue
-		}
-
-		entity, err := s.transformer.Transform(gameBoxScore.Result)
-		if err != nil {
-			compositelogger.Error("There was an error while transforming game box score", map[string]interface{}{
-				"gameId": calendarGame.Game.Id,
-				"error":  err,
-			})
-			continue
-		}
-
-		entity.ExternalGameId = gameID
-		entity.HomeTeamStat.TeamModel.Name = calendarGame.Team1.Name
-		entity.AwayTeamStat.TeamModel.Name = calendarGame.Team2.Name
-		// Берём teamId, а не id: id у команды свой в каждом соревновании, teamId — один на все сезоны.
-		entity.HomeTeamExternalId = calendarGame.Team1.TeamId
-		entity.AwayTeamExternalId = calendarGame.Team2.TeamId
-
-		gamesEntities = append(gamesEntities, entity)
 	}
-
-	return gamesEntities, nil
+	return result, nil
 }
 
+// EnrichGameStats возвращает уже загруженный вместе с календарём протокол.
 func (s SportotekaStatsProviderAdapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
+	if _, err := externalid.Numeric(game.ExternalGameId); err != nil {
+		return game, fmt.Errorf("game: %w", err)
+	}
 	return game, nil
 }
 
-func NewSportotekaStatsProvider(client sportoteka.ClientInterface, tag string, year int) SportotekaStatsProviderAdapter {
-	return SportotekaStatsProviderAdapter{
-		tag:         tag,
-		year:        year,
-		client:      client,
-		transformer: sportoteka.NewEntityTransformer(),
+var _ ports.StatsProvider = (*SportotekaStatsProviderAdapter)(nil)
+
+func (s SportotekaStatsProviderAdapter) loadCalendar(from, to time.Time) ([]sportoteka.CalendarGameEntity, error) {
+	response, err := s.client.Calendar(s.tag, s.year, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("sportoteka calendar: %w", err)
 	}
+	if response.Status != "Ok" {
+		return nil, errors.New("sportoteka calendar request rejected")
+	}
+	if response.Items == nil || response.TotalCount == nil || *response.TotalCount != len(response.Items) {
+		total := "missing"
+		if response.TotalCount != nil {
+			total = strconv.Itoa(*response.TotalCount)
+		}
+		hint := "split the requested period"
+		if from.Format(time.DateOnly) == to.Format(time.DateOnly) {
+			hint = "cannot split a single day further"
+		}
+		return nil, fmt.Errorf("incomplete Sportoteka calendar %s to %s: received %d, totalCount %s, %s", from.Format(time.DateOnly), to.Format(time.DateOnly), len(response.Items), total, hint)
+	}
+	return response.Items, nil
+}
+
+func (s SportotekaStatsProviderAdapter) uniqueGames(entries []sportoteka.CalendarGameEntity) []sportoteka.CalendarGameEntity {
+	positions := make(map[calendar.GameID]int)
+	unique := make([]sportoteka.CalendarGameEntity, 0, len(entries))
+	conflict := make(map[calendar.GameID]bool)
+	for _, entry := range entries {
+		if !sportFinal(entry.Game.GameStatus) {
+			continue
+		}
+		id := entry.Game.Id
+		if id <= 0 {
+			skip(s.options, "SPORTOTEKA", sportGame(entry), "invalid game ID")
+			continue
+		}
+		index, seen := positions[id]
+		if !seen {
+			positions[id] = len(unique)
+			unique = append(unique, entry)
+			continue
+		}
+		if !mergeSport(&unique[index], entry) {
+			conflict[id] = true
+		}
+	}
+	valid := unique[:0]
+	for _, entry := range unique {
+		switch {
+		case conflict[entry.Game.Id]:
+			skip(s.options, "SPORTOTEKA", sportGame(entry), "conflicting calendar entries")
+		case !entry.Game.ValidTime():
+			skip(s.options, "SPORTOTEKA", sportGame(entry), "invalid game time")
+		case entry.Team1.TeamId <= 0 || entry.Team2.TeamId <= 0 || entry.Team1.TeamId == entry.Team2.TeamId:
+			skip(s.options, "SPORTOTEKA", sportGame(entry), "invalid team IDs")
+		default:
+			valid = append(valid, entry)
+		}
+	}
+	return valid
+}
+
+func sportFinal(status string) bool { return status == "Result" || status == "ResultConfirmed" }
+
+func sportGame(entry sportoteka.CalendarGameEntity) games.GameStatEntity {
+	game := games.GameStatEntity{ExternalGameId: strconv.Itoa(int(entry.Game.Id)), HomeTeamExternalId: entry.Team1.TeamId, AwayTeamExternalId: entry.Team2.TeamId}
+	if entry.Game.ValidTime() {
+		game.GameModel.ScheduledAt = time.Time(entry.Game.ScheduledTime)
+	}
+	game.HomeTeamStat.TeamModel.Name = entry.Team1.Name
+	game.AwayTeamStat.TeamModel.Name = entry.Team2.Name
+	return game
+}
+
+func mergeSport(prior *sportoteka.CalendarGameEntity, next sportoteka.CalendarGameEntity) bool {
+	a, b := &prior.Game, next.Game
+	return prior.Team1.TeamId == next.Team1.TeamId && prior.Team2.TeamId == next.Team2.TeamId &&
+		a.ValidTime() == b.ValidTime() && time.Time(a.ScheduledTime).Equal(time.Time(b.ScheduledTime)) &&
+		mergeValue(&a.Periods, b.Periods) && mergeValue(&a.Score1, b.Score1) && mergeValue(&a.Score2, b.Score2)
+}
+
+func mergeValue(dst **int, value *int) bool {
+	if *dst == nil {
+		*dst = value
+	}
+	return value == nil || **dst == *value
+}
+
+func (s SportotekaStatsProviderAdapter) readSportGame(entry sportoteka.CalendarGameEntity, game *games.GameStatEntity) bool {
+	reject := func(reason string) bool { skip(s.options, "SPORTOTEKA", *game, reason); return false }
+	box, err := s.client.BoxScore(game.ExternalGameId)
+	if err != nil || box.Status != "Ok" {
+		return reject("Sportoteka box score request failed")
+	}
+	result := box.Result
+	if err = reconcileSportGame(entry, &result); err != nil {
+		return reject(err.Error())
+	}
+	mapped, err := s.transformer.Transform(result)
+	if err != nil {
+		game.HomeTeamStat.PlayerStats = mapped.HomeTeamStat.PlayerStats
+		game.AwayTeamStat.PlayerStats = mapped.AwayTeamStat.PlayerStats
+		return reject(err.Error())
+	}
+	mapped.ExternalGameId = game.ExternalGameId
+	mapped.HomeTeamExternalId, mapped.AwayTeamExternalId = game.HomeTeamExternalId, game.AwayTeamExternalId
+	mapped.HomeTeamStat.TeamModel.Name, mapped.AwayTeamStat.TeamModel.Name = entry.Team1.Name, entry.Team2.Name
+	*game = mapped
+	return true
+}
+
+func reconcileSportGame(entry sportoteka.CalendarGameEntity, result *sportoteka.GameBoxScoreEntity) error {
+	if !sportFinal(result.Game.GameStatus) {
+		status := result.Game.GameStatus
+		if status != "Live" && status != "Scheduled" {
+			status = "unknown"
+		}
+		return fmt.Errorf("status mismatch: calendar %s, protocol %s", entry.Game.GameStatus, status)
+	}
+	if result.Game.Id != entry.Game.Id || result.Game.Periods == nil || *result.Game.Periods <= 0 || !result.Game.ValidTime() ||
+		!mergeSport(&entry, sportoteka.CalendarGameEntity{Game: result.Game, Team1: result.Team1, Team2: result.Team2}) {
+		return errors.New("game ID, teams, time, periods or scores disagree")
+	}
+	// В заголовке протокола счёт может отсутствовать, тогда проверяем итог по календарю.
+	result.Game.Score1, result.Game.Score2 = entry.Game.Score1, entry.Game.Score2
+	return nil
 }

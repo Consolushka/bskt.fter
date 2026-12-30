@@ -1,6 +1,9 @@
 package stats_provider
 
 import (
+	"IMP/app/internal/infra/calendar"
+	"IMP/app/internal/ports"
+
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/infra/espn"
 	"errors"
@@ -18,7 +21,7 @@ func newAdapter(t *testing.T) (EspnNbaStatsProviderAdapter, *espn.MockClientInte
 
 	ctrl := gomock.NewController(t)
 	client := espn.NewMockClientInterface(ctrl)
-	adapter, err := NewEspnNbaStatsProviderAdapter(client)
+	adapter, err := NewEspnNbaStatsProviderAdapter(client, ports.PollOptions{})
 	require.NoError(t, err)
 
 	return adapter, client
@@ -26,7 +29,7 @@ func newAdapter(t *testing.T) (EspnNbaStatsProviderAdapter, *espn.MockClientInte
 
 func finishedEvent(id, dateUTC, homeAbbr, awayAbbr string, homeScore, awayScore int) espn.EventEntity {
 	return espn.EventEntity{
-		Id:     id,
+		Id:     calendar.EventID(id),
 		Date:   dateUTC,
 		Season: espn.SeasonEntity{Type: 2},
 		Competitions: []espn.CompetitionEntity{{
@@ -95,7 +98,7 @@ func TestEspnNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 
 	t.Run("returns error when scoreboard fails", func(t *testing.T) {
 		adapter, client := newAdapter(t)
-		client.EXPECT().Scoreboard("20261028").Return(espn.ScoreboardResponse{}, nil)
+		client.EXPECT().Scoreboard("20261028").Return(espn.ScoreboardResponse{Events: []espn.EventEntity{}}, nil)
 		client.EXPECT().Scoreboard("20261029").Return(espn.ScoreboardResponse{}, errors.New("api error"))
 
 		result, err := adapter.GetGamesStatsByPeriod(
@@ -110,7 +113,7 @@ func TestEspnNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 
 	t.Run("returns empty slice when there are no events", func(t *testing.T) {
 		adapter, client := newAdapter(t)
-		client.EXPECT().Scoreboard("20261028").Return(espn.ScoreboardResponse{}, nil)
+		client.EXPECT().Scoreboard("20261028").Return(espn.ScoreboardResponse{Events: []espn.EventEntity{}}, nil)
 
 		result, err := adapter.GetGamesStatsByPeriod(
 			time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC),
@@ -138,10 +141,12 @@ func boxScore(homePoints1, homePoints2 int) espn.SummaryResponse {
 		}
 	}
 
-	return espn.SummaryResponse{Boxscore: espn.BoxscoreEntity{Players: []espn.BoxscorePlayersEntity{
+	summary := espn.SummaryResponse{Boxscore: espn.BoxscoreEntity{Players: []espn.BoxscorePlayersEntity{
 		block("1", athlete("11", homePoints1), athlete("12", homePoints2)),
 		block("2", athlete("21", 45), athlete("22", 45)),
 	}}}
+	summary.Header.Competitions = []espn.SummaryCompetition{{Competitors: finishedEvent("1001", "", "MIN", "GS", 100, 90).Competitions[0].Competitors}}
+	return summary
 }
 
 func TestEspnNbaStatsProviderAdapter_EnrichGameStats(t *testing.T) {
@@ -154,14 +159,12 @@ func TestEspnNbaStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 		return game
 	}
 
-	t.Run("returns game as is when ExternalGameId is empty", func(t *testing.T) {
+	t.Run("rejects empty game ID", func(t *testing.T) {
 		adapter, _ := newAdapter(t)
 		game := games.GameStatEntity{}
 
-		result, err := adapter.EnrichGameStats(game)
-
-		require.NoError(t, err)
-		assert.Equal(t, game, result)
+		_, err := adapter.EnrichGameStats(game)
+		require.Error(t, err)
 	})
 
 	t.Run("maps players and verifies totals", func(t *testing.T) {
@@ -237,13 +240,29 @@ func TestEspnNbaStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 		require.ErrorContains(t, err, "ESPN athlete 5175737")
 	})
 
-	t.Run("returns error when date of birth is empty", func(t *testing.T) {
+	t.Run("keeps name when date of birth is empty", func(t *testing.T) {
 		adapter, client := newAdapter(t)
 		client.EXPECT().Athlete("5175737").Return(espn.AthleteResponse{Id: "5175737", DisplayName: "X"}, nil)
 
-		_, err := adapter.GetPlayerBio("5175737")
-
-		require.ErrorContains(t, err, "map returned error")
-		require.ErrorContains(t, err, "dateOfBirth is empty")
+		bio, err := adapter.GetPlayerBio("5175737")
+		require.NoError(t, err)
+		require.Equal(t, "X", bio.FullName)
+		require.Zero(t, bio.BirthDate)
 	})
+}
+
+// TestESPNPeriodConflict проверяет разные периоды при одинаковой расчётной длительности игры.
+func TestESPNPeriodConflict(t *testing.T) {
+	adapter, client := newAdapter(t)
+	var skipped int
+	adapter.options.OnSkippedGame = func(_ string, _ games.GameStatEntity, _ string) { skipped++ }
+	first := finishedEvent("7", "2026-10-29T00:00Z", "MIN", "GS", 100, 90)
+	other := finishedEvent("7", "2026-10-29T00:00Z", "MIN", "GS", 100, 90)
+	other.Competitions[0].Status.Period = 3
+	client.EXPECT().Scoreboard("20261028").Return(espn.ScoreboardResponse{Events: []espn.EventEntity{first, other}}, nil)
+	day := time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC)
+	got, err := adapter.GetGamesStatsByPeriod(day, day)
+	require.NoError(t, err)
+	require.Empty(t, got)
+	require.Equal(t, 1, skipped)
 }

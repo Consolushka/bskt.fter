@@ -65,8 +65,9 @@ func TestProcessTournamentReload(t *testing.T) {
 			s := Scheduler{
 				tournamentsRepo: repo,
 				pollLogRepo:     logs,
-				poll: func(got tournaments.TournamentModel, from, _ time.Time, _ *time.Time) error {
+				poll: func(got tournaments.TournamentModel, from, _ time.Time, _ *time.Time, manual bool) error {
 					calls++
+					assert.False(t, manual)
 					assert.Equal(t, fresh, got)
 					assert.Equal(t, last.IntervalEnd, from)
 					return nil

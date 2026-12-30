@@ -3,8 +3,6 @@ package api_nba
 import (
 	"IMP/app/pkg/http"
 	"context"
-	"net/url"
-	"strconv"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -16,116 +14,42 @@ type ClientInterface interface {
 	PlayerInfo(playerId int, name string, teamId int, season int, country string, search string) (PlayersResponse, error)
 }
 
+// Client получает данные API NBA с ограничением частоты запросов.
 type Client struct {
-	baseUrl     string
-	token       string
-	baseHeaders map[string]string
-	limiter     *rate.Limiter
+	// Endpoints задаёт адреса запросов к источнику.
+	Endpoints
+	token   string
+	limiter *rate.Limiter
 }
 
-func NewClient(baseUrl string, token string, rateLimit int) ClientInterface {
+// NewClient создаёт клиент с указанным адресом API и ключом доступа.
+func NewClient(baseUrl string, token string, rateLimit int) *Client {
 	return &Client{
-		baseUrl: baseUrl,
-		token:   token,
-		baseHeaders: map[string]string{
-			"x-rapidapi-host": "v2.nba.api-sports.io",
-			"x-rapidapi-key":  token,
-		},
-		limiter: rate.NewLimiter(rate.Every(time.Minute/time.Duration(rateLimit)), 1),
+		Endpoints: Endpoints{baseUrl: baseUrl},
+		token:     token,
+		limiter:   rate.NewLimiter(rate.Every(time.Minute/time.Duration(rateLimit)), 1),
 	}
 }
 
-func (c Client) Games(id int, date string, leagueId string, season string, teamId string, timezone string) (GamesResponse, error) {
-	if c.limiter != nil {
-		_ = c.limiter.Wait(context.Background())
-	}
-
-	params := url.Values{}
-	if id != 0 {
-		params.Add("id", strconv.Itoa(id))
-	}
-	if date != "" {
-		params.Add("date", date)
-	}
-	if leagueId != "" {
-		params.Add("league", leagueId)
-	}
-	if season != "" {
-		params.Add("season", season)
-	}
-	if teamId != "" {
-		params.Add("team", teamId)
-	}
-	if timezone != "" {
-		params.Add("timezone", timezone)
-	}
-
-	query := ""
-	if len(params) > 0 {
-		query = "?" + params.Encode()
-	}
-
-	return http.Get[GamesResponse](c.baseUrl+"/games"+query, &c.baseHeaders)
+// Games загружает календарь игр с указанными фильтрами.
+func (c Client) Games(id int, date, leagueId, season, teamId, timezone string) (GamesResponse, error) {
+	return get[GamesResponse](c, c.Endpoints.Games(id, date, leagueId, season, teamId, timezone))
 }
 
-func (c Client) PlayersStatistics(playerId int, gameId int, teamId int, season string) (PlayerStatisticResponse, error) {
-	// For free plan limit is 10 requests/minute
-	if c.limiter != nil {
-		_ = c.limiter.Wait(context.Background())
-	}
-
-	params := url.Values{}
-	if playerId != 0 {
-		params.Add("id", strconv.Itoa(playerId))
-	}
-	if gameId != 0 {
-		params.Add("game", strconv.Itoa(gameId))
-	}
-	if teamId != 0 {
-		params.Add("team", strconv.Itoa(teamId))
-	}
-	if season != "" {
-		params.Add("season", season)
-	}
-
-	query := ""
-	if len(params) > 0 {
-		query = "?" + params.Encode()
-	}
-
-	return http.Get[PlayerStatisticResponse](c.baseUrl+"/players/statistics"+query, &c.baseHeaders)
+// PlayersStatistics загружает статистику игроков с указанными фильтрами.
+func (c Client) PlayersStatistics(playerId, gameId, teamId int, season string) (PlayerStatisticResponse, error) {
+	return get[PlayerStatisticResponse](c, c.Endpoints.PlayersStatistics(playerId, gameId, teamId, season))
 }
 
-func (c Client) PlayerInfo(playerId int, name string, teamId int, season int, country string, search string) (PlayersResponse, error) {
-	// For free plan limit is 10 requests/minute
+// PlayerInfo загружает данные игроков с указанными фильтрами.
+func (c Client) PlayerInfo(playerId int, name string, teamId, season int, country, search string) (PlayersResponse, error) {
+	return get[PlayersResponse](c, c.Endpoints.PlayerInfo(playerId, name, teamId, season, country, search))
+}
+
+func get[T any](c Client, endpoint http.Endpoint) (T, error) {
 	if c.limiter != nil {
 		_ = c.limiter.Wait(context.Background())
 	}
-
-	params := url.Values{}
-	if playerId != 0 {
-		params.Add("id", strconv.Itoa(playerId))
-	}
-	if name != "" {
-		params.Add("name", name)
-	}
-	if teamId != 0 {
-		params.Add("team", strconv.Itoa(teamId))
-	}
-	if season != 0 {
-		params.Add("season", strconv.Itoa(season))
-	}
-	if country != "" {
-		params.Add("country", country)
-	}
-	if search != "" {
-		params.Add("search", search)
-	}
-
-	query := ""
-	if len(params) > 0 {
-		query = "?" + params.Encode()
-	}
-
-	return http.Get[PlayersResponse](c.baseUrl+"/players"+query, &c.baseHeaders)
+	headers := map[string]string{endpoint.APIKeyHeader: c.token, "x-rapidapi-host": host}
+	return http.Get[T](endpoint.URL, &headers)
 }

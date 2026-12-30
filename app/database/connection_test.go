@@ -5,9 +5,24 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
 
+// TestOpen проверяет, что ошибка не раскрывает пароль и не затрагивает общее соединение.
+func TestOpen(t *testing.T) {
+	old := db
+	defer func() { db = old }()
+	cached := &gorm.DB{}
+	db = cached
+	conn, err := Open(config.DatabaseConfig{Port: "invalid", Password: "secret"})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "secret")
+	assert.Nil(t, conn)
+	assert.Same(t, cached, db)
+}
+
+// TestGetDB проверяет доступ к общему соединению до и после открытия.
 func TestGetDB(t *testing.T) {
 	// Сбрасываем глобальное состояние перед тестом
 	oldDb := db
@@ -27,6 +42,7 @@ func TestGetDB(t *testing.T) {
 	})
 }
 
+// TestOpenDbConnection_Singleton проверяет повторное использование соединения.
 func TestOpenDbConnection_Singleton(t *testing.T) {
 	// Сбрасываем глобальное состояние
 	oldDb := db
@@ -39,16 +55,14 @@ func TestOpenDbConnection_Singleton(t *testing.T) {
 	assert.Equal(t, mockDB, res)
 }
 
+// TestOpenDbConnection_Panic проверяет остановку запуска при ошибке соединения.
 func TestOpenDbConnection_Panic(t *testing.T) {
 	// Сбрасываем глобальное состояние
 	oldDb := db
 	db = nil
 	defer func() { db = oldDb }()
 
-	assert.Panics(t, func() {
-		OpenDbConnection(config.DatabaseConfig{
-			Host: "",
-			User: "",
-		})
+	assert.PanicsWithValue(t, "failed to connect database", func() {
+		OpenDbConnection(config.DatabaseConfig{Port: "invalid"})
 	})
 }

@@ -71,7 +71,7 @@ func main() {
 	db := database.OpenDbConnection(cfg.Database)
 
 	factory := func(providerName string, externalId *string, params *map[string]interface{}) (ports.StatsProvider, error) {
-		return providers.NewProvider(providerName, externalId, params, cfg.Providers)
+		return providers.NewProvider(providerName, externalId, params, cfg.Providers, ports.PollOptions{})
 	}
 
 	registrar := service.NewTournamentRegistrar(

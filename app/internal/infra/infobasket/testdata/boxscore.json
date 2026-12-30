@@ -1,0 +1,42 @@
+{
+  "GameStatus": 1,
+  "GameDate": "07.09.2026",
+  "HasTime": true,
+  "GameTime": "20.30",
+  "GameTimeMsk": "20.30",
+  "CompID": 143907,
+  "MaxPeriod": 4,
+  "Online": {
+    "GameID": 1085057
+  },
+  "GameTeams": [
+    {
+      "TeamNumber": 1,
+      "TeamID": 31855,
+      "Score": 143,
+      "Points": 143,
+      "Players": [
+        {
+          "TeamNumber": 1,
+          "PersonID": 1,
+          "PersonNameEn": "Player 1",
+          "PersonBirth": "01.01.2000"
+        }
+      ]
+    },
+    {
+      "TeamNumber": 2,
+      "TeamID": 79264,
+      "Score": 50,
+      "Points": 50,
+      "Players": [
+        {
+          "TeamNumber": 2,
+          "PersonID": 2,
+          "PersonNameEn": "Player 2",
+          "PersonBirth": "01.01.2000"
+        }
+      ]
+    }
+  ]
+}

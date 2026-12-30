@@ -1,125 +1,109 @@
 package stats_provider
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/api_nba"
+	"IMP/app/internal/ports"
 	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
-
-	composite_logger "github.com/Consolushka/golang.composite_logger/pkg"
 )
 
+// ApiNbaStatsProviderAdapter получает календарь, протоколы и карточки игроков.
 type ApiNbaStatsProviderAdapter struct {
-	client api_nba.ClientInterface
+	client  api_nba.ClientInterface
+	options ports.PollOptions
+	now     func() time.Time
 
 	entityTransformer api_nba.EntityTransformer
 }
 
+// GetPlayerBio выбирает единственную карточку с запрошенным номером.
 func (a ApiNbaStatsProviderAdapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
-	entity := players.PlayerBioEntity{}
-
-	intId, err := strconv.Atoi(id)
+	intId, err := externalid.Numeric(id)
 	if err != nil {
-		return players.PlayerBioEntity{}, fmt.Errorf("atoi with %s returned error: %w", id, err)
+		return players.PlayerBioEntity{}, fmt.Errorf("player: %w", err)
 	}
-	playerBio, err := a.client.PlayerInfo(intId, "", 0, 0, "", "")
+	response, err := a.client.PlayerInfo(intId, "", 0, 0, "", "")
 	if err != nil {
-		return players.PlayerBioEntity{}, fmt.Errorf("playerInfo with %v, %v, %v, %v, %v, %v from %s returned error: %w", intId, "", 0, 0, "", "", reflect.TypeOf(a.client), err)
+		return players.PlayerBioEntity{}, fmt.Errorf("playerInfo: %w", err)
 	}
-
-	if len(playerBio.Response) == 0 {
-		return players.PlayerBioEntity{}, errors.New("empty player info response")
+	if len(response.Errors) > 0 {
+		return players.PlayerBioEntity{}, errors.New("provider rejected biography request")
 	}
-
-	entity.FullName = playerBio.Response[0].Firstname + " " + playerBio.Response[0].Lastname
-	entity.BirthDate, err = time.Parse("2006-01-02", playerBio.Response[0].Birth.Date)
-	if err != nil {
-		entity.BirthDate = time.Date(1, 1, 1, 1, 1, 1, 1, time.UTC)
-		return entity, fmt.Errorf("time.Parse with %s, %v for api_nba returned error: %w", "2006-01-02", playerBio.Response[0].Birth.Date, err)
+	var entity players.PlayerBioEntity
+	found := false
+	for _, row := range response.Response {
+		if row.Id != intId {
+			continue
+		}
+		if found {
+			return players.PlayerBioEntity{}, errors.New("duplicate player biography")
+		}
+		found = true
+		entity.FullName = strings.TrimSpace(row.Firstname + " " + row.Lastname)
+		if row.Birth.Date != "" {
+			entity.BirthDate, err = time.Parse(time.DateOnly, row.Birth.Date)
+			if err != nil {
+				return players.PlayerBioEntity{}, errors.New("invalid birth date")
+			}
+		}
 	}
-
+	if !found {
+		return players.PlayerBioEntity{}, errors.New("missing requested player biography")
+	}
 	return entity, nil
 }
 
+// GetGamesStatsByPeriod проверяет календарь каждого дня и собирает завершённые игры без повторов.
 func (a ApiNbaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
-	var rawGames []api_nba.GameEntity
-
-	// Calculate all unique dates to fetch.
-	uniqueDates := make(map[string]struct{})
-
-	// Iterate through all dates in the range [from, to]
-	for d := from; !d.After(to); d = d.Add(24 * time.Hour) {
-		uniqueDates[d.Format("2006-01-02")] = struct{}{}
-	}
-	// Explicitly add 'to' date to ensure it's covered even if loop boundary is tricky
-	uniqueDates[to.Format("2006-01-02")] = struct{}{}
-
-	for dateStr := range uniqueDates {
-		// GUARDRAIL: NBA API (RapidAPI) often doesn't allow fetching games older than 2 days on basic plans.
-		// We apply this only when fetching "recent" games (where 'to' is within last 48h).
-		// This allows historical tests to pass while protecting real-time polling.
-		parsedDate, _ := time.Parse("2006-01-02", dateStr)
-		if time.Since(to) < 48*time.Hour && time.Since(parsedDate) > 48*time.Hour {
+	var entries []calendarEntry
+	now := a.now()
+	for day := from.UTC().Truncate(24 * time.Hour); !day.After(to); day = day.AddDate(0, 0, 1) {
+		if skipNBADate(day, to, now) {
+			if a.options.OnSkippedDate != nil {
+				a.options.OnSkippedDate(day)
+			}
 			continue
 		}
-
-		response, err := a.client.Games(0, dateStr, "", "", "", "")
+		dailyGames, err := a.gamesForDay(day)
 		if err != nil {
-			// RESILIENCE: Log warning and continue instead of failing the whole batch.
-			// This is useful if one day in a range fails due to API limits or temporary issues.
-			composite_logger.Warn("Failed to fetch NBA games for date", map[string]interface{}{
-				"date":  dateStr,
-				"error": err,
-			})
-			continue
+			return nil, err
 		}
-		rawGames = append(rawGames, response.Response...)
+		for _, raw := range dailyGames {
+			if raw.Status.Short != 3 {
+				continue
+			}
+			game := a.entityTransformer.TransformWithoutPlayers(raw)
+			game.ExternalGameId = strconv.Itoa(int(raw.Id))
+			game.HomeTeamExternalId = raw.Teams.Home.Id
+			game.AwayTeamExternalId = raw.Teams.Visitors.Id
+			if game.GameModel.ScheduledAt.IsZero() {
+				game.RetryDateUTC = day
+			}
+			entries = append(entries, calendarEntry{game: game})
+		}
 	}
-
-	gamesStatsEntities := make([]games.GameStatEntity, 0, len(rawGames))
-	processedGameIds := make(map[int]struct{})
-
-	for _, rawGame := range rawGames {
-		// Deduplicate: same game might be returned for different dates if we overlap
-		if _, ok := processedGameIds[rawGame.Id]; ok {
-			continue
-		}
-		processedGameIds[rawGame.Id] = struct{}{}
-
-		if rawGame.Status.Short != 3 {
-			continue
-		}
-		gameStatEntity := a.entityTransformer.TransformWithoutPlayers(rawGame)
-		gameStatEntity.ExternalGameId = strconv.Itoa(rawGame.Id)
-		gameStatEntity.HomeTeamExternalId = rawGame.Teams.Home.Id
-		gameStatEntity.AwayTeamExternalId = rawGame.Teams.Visitors.Id
-
-		gamesStatsEntities = append(gamesStatsEntities, gameStatEntity)
-	}
-
-	return gamesStatsEntities, nil
+	return uniqueGames(entries, "API_NBA", a.options), nil
 }
 
+// EnrichGameStats запрашивает строки игроков и сверяет их с игрой календаря.
 func (a ApiNbaStatsProviderAdapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
-	if game.ExternalGameId == "" {
-		return game, nil
-	}
-
-	gameId, err := strconv.Atoi(game.ExternalGameId)
+	gameId, err := externalid.Numeric(game.ExternalGameId)
 	if err != nil {
-		return games.GameStatEntity{}, fmt.Errorf("atoi with %v returned error: %w", game.ExternalGameId, err)
+		return games.GameStatEntity{}, fmt.Errorf("game: %w", err)
 	}
-
 	playerStatsResponse, err := a.client.PlayersStatistics(0, gameId, 0, "")
 	if err != nil {
 		return games.GameStatEntity{}, fmt.Errorf("PlayersStatistics with %v from %s returned error: %w", gameId, reflect.TypeOf(a.client), err)
 	}
 
-	err = a.entityTransformer.MapPlayerStatistics(playerStatsResponse, game.HomeTeamExternalId, game.AwayTeamExternalId, &game)
+	err = a.entityTransformer.MapPlayerStatistics(playerStatsResponse, &game)
 	if err != nil {
 		return games.GameStatEntity{}, fmt.Errorf("MapPlayerStatistics returned error: %w", err)
 	}
@@ -127,9 +111,28 @@ func (a ApiNbaStatsProviderAdapter) EnrichGameStats(game games.GameStatEntity) (
 	return game, nil
 }
 
-func NewApiNbaStatsProviderAdapter(client api_nba.ClientInterface) ApiNbaStatsProviderAdapter {
-	return ApiNbaStatsProviderAdapter{
+// NewApiNbaStatsProviderAdapter создаёт адаптер источника статистики.
+func NewApiNbaStatsProviderAdapter(client api_nba.ClientInterface, options ports.PollOptions) ApiNbaStatsProviderAdapter {
+	return ApiNbaStatsProviderAdapter{options: options, now: time.Now,
 		client:            client,
 		entityTransformer: api_nba.NewEntityTransformer(),
 	}
 }
+
+func (a ApiNbaStatsProviderAdapter) gamesForDay(day time.Time) ([]api_nba.GameEntity, error) {
+	date := day.Format(time.DateOnly)
+	response, err := a.client.Games(0, date, "", "", "", "")
+	if err != nil {
+		return nil, fmt.Errorf("games for %s: %w", date, err)
+	}
+	if len(response.Errors) > 0 || response.Response == nil || response.Results != len(response.Response) {
+		return nil, fmt.Errorf("invalid games response for %s", date)
+	}
+	return response.Response, nil
+}
+
+func skipNBADate(day, to, now time.Time) bool {
+	return now.Sub(to) < 48*time.Hour && now.Sub(day) > 48*time.Hour
+}
+
+var _ ports.StatsProvider = (*ApiNbaStatsProviderAdapter)(nil)

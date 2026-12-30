@@ -18,6 +18,8 @@ type TeamRepoSuite struct {
 
 func (s *TeamRepoSuite) SetupSuite() {
 	s.db = dbtest.Setup(s.T(), &teams.TeamModel{}, &teams.GameTeamStatModel{}, &teams.TeamExternalIdModel{})
+	s.Require().NoError(s.db.Exec("CREATE UNIQUE INDEX team_stat ON game_team_stats(game_id,team_id)").Error)
+	s.Require().NoError(s.db.Exec("CREATE UNIQUE INDEX home ON game_team_stats(game_id) WHERE is_home").Error)
 }
 
 func (s *TeamRepoSuite) SetupTest() {
@@ -130,58 +132,18 @@ func (s *TeamRepoSuite) TestFirstOrCreate_CreateNew() {
 	s.Equal(int64(2), count, "Total teams count should be 2 after creation")
 }
 
-func (s *TeamRepoSuite) TestFirstOrCreateStats_FindExisting() {
-	// 1. Seed two stats
-	stat1 := teams.GameTeamStatModel{GameId: 1, TeamId: 10, Score: 100}
-	stat2 := teams.GameTeamStatModel{GameId: 2, TeamId: 10, Score: 90}
-	s.tx.Create(&stat1)
-	s.tx.Create(&stat2)
-
-	// 2. Try to find stat for Game 1
-	input := teams.GameTeamStatModel{GameId: 1, TeamId: 10, Score: 120} // Score is different in input
-	res, err := s.repo.FirstOrCreateStats(input)
-
-	// 3. Assert
-	s.Require().NoError(err)
-	s.Equal(stat1.Id, res.Id)
-	s.Equal(100, res.Score, "Should return existing score, not the one from input")
-
-	var count int64
-	s.tx.Model(&teams.GameTeamStatModel{}).Count(&count)
-	s.Equal(int64(2), count)
-}
-
-func (s *TeamRepoSuite) TestFirstOrCreateStats_CreateNew() {
-	// 1. Seed one stat
-	stat1 := teams.GameTeamStatModel{GameId: 1, TeamId: 10, Score: 100}
-	s.tx.Create(&stat1)
-
-	// 2. Try to find/create stat for Game 2
-	input := teams.GameTeamStatModel{GameId: 2, TeamId: 10, Score: 95}
-	res, err := s.repo.FirstOrCreateStats(input)
-
-	// 3. Assert
-	s.Require().NoError(err)
-	s.NotZero(res.Id)
-	s.NotEqual(stat1.Id, res.Id)
-	s.Equal(95, res.Score)
-
-	var count int64
-	s.tx.Model(&teams.GameTeamStatModel{}).Count(&count)
-	s.Equal(int64(2), count)
-}
-
-func (s *TeamRepoSuite) TestFirstOrCreateStats_PersistsIsHome() {
-	home, err := s.repo.FirstOrCreateStats(teams.GameTeamStatModel{GameId: 1, TeamId: 10, IsHome: true})
-	s.Require().NoError(err)
-	away, err := s.repo.FirstOrCreateStats(teams.GameTeamStatModel{GameId: 1, TeamId: 20, IsHome: false})
-	s.Require().NoError(err)
-
-	var storedHome, storedAway teams.GameTeamStatModel
-	s.Require().NoError(s.tx.First(&storedHome, home.Id).Error)
-	s.Require().NoError(s.tx.First(&storedAway, away.Id).Error)
-	s.True(storedHome.IsHome)
-	s.False(storedAway.IsHome)
+// TestCreateStats проверяет роли команд и отказ при повторной вставке.
+func (s *TeamRepoSuite) TestCreateStats() {
+	home := teams.GameTeamStatModel{GameId: 1, TeamId: 10, IsHome: true}
+	away := teams.GameTeamStatModel{GameId: 1, TeamId: 20}
+	s.Require().NoError(s.repo.CreateStats(home))
+	s.Require().NoError(s.repo.CreateStats(away))
+	s.Require().Error(s.repo.CreateStats(away))
+	var rows []teams.GameTeamStatModel
+	s.Require().NoError(s.tx.Order("team_id").Find(&rows).Error)
+	s.Require().Len(rows, 2)
+	s.True(rows[0].IsHome)
+	s.False(rows[1].IsHome)
 }
 
 func TestTeamRepoSuite(t *testing.T) {

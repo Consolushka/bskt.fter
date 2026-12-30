@@ -40,3 +40,46 @@ func TestGameStatEntity_AssignTeams(t *testing.T) {
 	assert.Equal(t, homePlayers, game.HomeTeamStat.PlayerStats)
 	assert.Equal(t, awayPlayers, game.AwayTeamStat.PlayerStats)
 }
+
+// TestGameStatEntity_HasValidExternalTeamIDs проверяет допустимые номера обеих сторон.
+func TestGameStatEntity_HasValidExternalTeamIDs(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		home, away int
+		valid      bool
+	}{
+		{"distinct positive IDs", 1, 2, true},
+		{"same IDs", 1, 1, false},
+		{"zero home ID", 0, 2, false},
+		{"zero away ID", 1, 0, false},
+		{"negative home ID", -1, 2, false},
+		{"negative away ID", 1, -2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			game := GameStatEntity{HomeTeamExternalId: tc.home, AwayTeamExternalId: tc.away}
+			assert.Equal(t, tc.valid, game.HasValidExternalTeamIDs())
+		})
+	}
+}
+
+// TestGameIdentity проверяет доступные стороны и номера игр при смене источника.
+func TestGameIdentity(t *testing.T) {
+	game := GameStatEntity{ExternalGameId: "5"}
+	game.AssignTeams(teams.TeamModel{Id: 1}, teams.TeamModel{Id: 2})
+	for _, tc := range []struct {
+		name     string
+		stored   GameIdentity
+		conflict bool
+	}{
+		{"missing side", GameIdentity{HomeTeamId: 1}, false},
+		{"different scope", GameIdentity{HomeTeamId: 1, AwayTeamId: 2, Scope: "API_NBA", ExternalId: "7"}, false},
+		{"different number", GameIdentity{Scope: "ESPN_NBA", ExternalId: "7"}, true},
+		{"swapped", GameIdentity{HomeTeamId: 2, AwayTeamId: 1}, true},
+		{"different away", GameIdentity{AwayTeamId: 3}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.stored.Check(game, "ESPN_NBA")
+			assert.Equal(t, tc.conflict, err != nil)
+		})
+	}
+}

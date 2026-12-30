@@ -2,10 +2,18 @@ package providers
 
 import (
 	"IMP/app/internal/adapters/stats_provider"
+	"IMP/app/internal/infra/api_basketball"
+	"IMP/app/internal/infra/api_nba"
 	"IMP/app/internal/infra/config"
+	"IMP/app/internal/infra/espn"
+	"IMP/app/internal/infra/infobasket"
+	"IMP/app/internal/infra/sportoteka"
 	"IMP/app/internal/ports"
+	"IMP/app/pkg/http"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewProvider(t *testing.T) {
@@ -132,7 +140,7 @@ func TestNewProvider(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			provider, err := NewProvider(tc.providerName, tc.externalID, tc.params, cfg)
+			provider, err := NewProvider(tc.providerName, tc.externalID, tc.params, cfg, ports.PollOptions{})
 
 			if tc.wantErr != "" {
 				if err == nil {
@@ -181,5 +189,61 @@ func TestNewProvider(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestInfobasketScope проверяет единое имя базы и отказ от недопустимых поддоменов.
+func TestInfobasketScope(t *testing.T) {
+	id := "12"
+	for _, host := range []any{"reg", "Reg", "REG", "a.b", "-reg", "reg-", strings.Repeat("x", 64), 123} {
+		params := map[string]any{"leadHost": host}
+		source, err := NewProvider(Infobasket, &id, &params, config.ProvidersConfig{InfobasketRateLimit: 10}, ports.PollOptions{})
+		if host == "Reg" || host == "reg" || host == "REG" {
+			if err != nil || source.(ports.TeamIdScopeProvider).TeamIdScope() != "INFOBASKET:reg" {
+				t.Fatalf("invalid scope for %v", host)
+			}
+		} else if err == nil {
+			t.Fatalf("accepted invalid host %v", host)
+		}
+	}
+}
+
+// TestGameStatsSource сверяет описание запроса у клиента и у источника для отчёта.
+func TestGameStatsSource(t *testing.T) {
+	for _, tc := range []struct {
+		scope, id, url, keyHeader string
+		client                    GameStatsSource
+	}{
+		{EspnNba, "00123", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=00123", "", espn.NewClient(60)},
+		{ApiNba, "123", "https://v2.nba.api-sports.io/players/statistics?game=123", "x-rapidapi-key", api_nba.NewClient(api_nba.BaseURL, "test-secret", 60)},
+		{ApiBasketball, "123", "https://v1.basketball.api-sports.io/games/statistics/players?id=123", "x-apisports-key", api_basketball.NewClient(api_basketball.BaseURL, "test-secret", 60)},
+		{Sportoteka, "123", "https://basket.sportoteka.org/api/abc/games/game?id=123&lang=en", "", sportoteka.NewClient(60)},
+		{"INFOBASKET:ReG", "123", "https://reg.infobasket.su/Widget/GetOnline/123?format=json&lang=ru", "", infobasket.NewInfobasketClient("reg", 60)},
+		{"INFOBASKET:org", "123", "https://org.infobasket.su/Widget/GetOnline/123?format=json&lang=ru", "", infobasket.NewInfobasketClient("org", 60)},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			source, err := NewGameStatsSource(tc.scope)
+			require.NoError(t, err)
+			invalidIDs := []string{"", "0", "00", "-1", "+1", " 1", "1?key=test", "1&two"}
+			if tc.scope != EspnNba {
+				invalidIDs = append(invalidIDs, "00123", strings.Repeat("9", 3500))
+			}
+			for _, target := range []GameStatsSource{source, tc.client} {
+				endpoint, valid := target.GameStatsEndpoint(tc.id)
+				require.True(t, valid)
+				require.Equal(t, http.Endpoint{URL: tc.url, APIKeyHeader: tc.keyHeader}, endpoint)
+				require.Equal(t, tc.keyHeader != "", endpoint.RequiresKey())
+				for _, invalid := range invalidIDs {
+					bad, accepted := target.GameStatsEndpoint(invalid)
+					require.False(t, accepted)
+					require.Empty(t, bad)
+				}
+			}
+		})
+	}
+	for _, scope := range []string{"UNKNOWN", "INFOBASKET", "INFOBASKET:", "INFOBASKET:a.b", "INFOBASKET:x/y", "INFOBASKET:a@host"} {
+		source, err := NewGameStatsSource(scope)
+		require.Error(t, err)
+		require.Nil(t, source)
 	}
 }
