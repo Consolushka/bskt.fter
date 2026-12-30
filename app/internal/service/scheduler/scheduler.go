@@ -27,7 +27,7 @@ type Scheduler struct {
 	workers map[uint]context.CancelFunc
 	mu      sync.Mutex
 
-	orchestrator    *service.TournamentsOrchestrator
+	poll            func(tournaments.TournamentModel, time.Time, time.Time, *time.Time) error
 	pollLogRepo     ports.TournamentPollLogsRepo
 	tournamentsRepo ports.TournamentsRepo
 }
@@ -56,7 +56,7 @@ func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 		staggerInterval: time.Duration(cfg.Scheduler.StaggerInterval) * time.Minute,
 		refreshInterval: time.Duration(cfg.Scheduler.RefreshInterval) * time.Minute,
 		workers:         make(map[uint]context.CancelFunc),
-		orchestrator:    orchestrator,
+		poll:            orchestrator.ProcessTournament,
 		pollLogRepo:     pollLogRepo,
 		tournamentsRepo: tournamentsRepo,
 	}
@@ -122,7 +122,7 @@ func (s *Scheduler) refreshTournaments() {
 			s.workers[t.Id] = cancel
 
 			delay := time.Duration(newWorkersCount) * s.staggerInterval
-			go s.runTournamentWorker(ctx, t, delay)
+			go s.runTournamentWorker(ctx, t.Id, delay)
 			newWorkersCount++
 		}
 	}
@@ -135,9 +135,9 @@ func (s *Scheduler) refreshTournaments() {
 	}
 }
 
-func (s *Scheduler) runTournamentWorker(ctx context.Context, tournament tournaments.TournamentModel, initialDelay time.Duration) {
+func (s *Scheduler) runTournamentWorker(ctx context.Context, tournamentID uint, initialDelay time.Duration) {
 	defer composite_logger.Recover(map[string]interface{}{
-		"tournamentId": tournament.Id,
+		"tournamentId": tournamentID,
 	})
 
 	if initialDelay > 0 {
@@ -149,12 +149,12 @@ func (s *Scheduler) runTournamentWorker(ctx context.Context, tournament tourname
 	}
 
 	composite_logger.Info("Worker started", map[string]interface{}{
-		"tournamentId": tournament.Id,
+		"tournamentId": tournamentID,
 		"interval":     s.pollInterval.String(),
 	})
 
 	// Immediate first run
-	s.processTournament(tournament)
+	s.processTournament(tournamentID)
 
 	// Periodic runs
 	ticker := time.NewTicker(s.pollInterval)
@@ -163,17 +163,24 @@ func (s *Scheduler) runTournamentWorker(ctx context.Context, tournament tourname
 	for {
 		select {
 		case <-ticker.C:
-			s.processTournament(tournament)
+			s.processTournament(tournamentID)
 		case <-ctx.Done():
 			return
 		}
 	}
 }
 
-func (s *Scheduler) processTournament(tournament tournaments.TournamentModel) {
+func (s *Scheduler) processTournament(tournamentID uint) {
 	now := time.Now().UTC()
 
-	tournament = reloadTournament(s.tournamentsRepo, tournament)
+	tournament, err := s.tournamentsRepo.Get(tournamentID)
+	if err != nil {
+		composite_logger.Warn("Skipping poll because tournament settings could not be loaded", map[string]interface{}{
+			"tournamentId": tournamentID,
+			"error":        err,
+		})
+		return
+	}
 
 	// 1. DISCOVERY: Get latest successful poll interval end
 	latestLog, err := s.pollLogRepo.GetLatestSuccess(tournament.Id)
@@ -186,7 +193,7 @@ func (s *Scheduler) processTournament(tournament tournaments.TournamentModel) {
 	}
 
 	// 2. INGESTION: Run orchestration (it will handle internal poll logging)
-	if err := s.orchestrator.ProcessTournament(tournament, intervalStart, now, nextPollAt(tournament, now, s.pollInterval)); err != nil {
+	if err := s.poll(tournament, intervalStart, now, nextPollAt(tournament, now, s.pollInterval)); err != nil {
 		composite_logger.Error("Error while processing tournament games", map[string]interface{}{
 			"tournamentId": tournament.Id,
 			"error":        err,
@@ -199,22 +206,6 @@ func (s *Scheduler) processTournament(tournament tournaments.TournamentModel) {
 		"from":         intervalStart,
 		"to":           now,
 	})
-}
-
-// Воркер живёт долго, а даты турнира владелец может поправить в любой момент.
-// Перечитываем турнир перед опросом, чтобы не сверять игры с устаревшими датами;
-// если прочитать не удалось, один опрос на прежней копии лучше, чем пропуск опроса.
-func reloadTournament(repo ports.TournamentsRepo, loaded tournaments.TournamentModel) tournaments.TournamentModel {
-	fresh, err := repo.Get(loaded.Id)
-	if err != nil {
-		composite_logger.Warn("Couldn't reload tournament before poll; using the copy loaded at worker start", map[string]interface{}{
-			"tournamentId": loaded.Id,
-			"error":        err,
-		})
-		return loaded
-	}
-
-	return fresh
 }
 
 // nextPollAt — время следующего обновления, которое увидят читатели лога опроса.
