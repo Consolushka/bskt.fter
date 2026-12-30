@@ -45,6 +45,10 @@ func TestApiBasketballStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 					},
 				},
 				{
+					Id: 454570, Date: from, League: api_basketball.League{Id: 12},
+					Status: api_basketball.Status{Short: "AOT"},
+				},
+				{
 					Id: 111, // Wrong league
 					League: api_basketball.League{
 						Id: 999,
@@ -56,8 +60,9 @@ func TestApiBasketballStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 	result, err := adapter.GetGamesStatsByPeriod(from, to)
 
 	require.NoError(t, err)
-	require.Len(t, result, 1)
+	require.Len(t, result, 2)
 	assert.Equal(t, "454569", result[0].ExternalGameId)
+	assert.Equal(t, 5, result[1].Periods)
 }
 
 func TestApiBasketballStatsProviderAdapter_EnrichGameStats(t *testing.T) {

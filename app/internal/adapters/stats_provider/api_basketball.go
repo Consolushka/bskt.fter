@@ -85,8 +85,7 @@ func (a ApiBasketballStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.T
 	gamesStatsEntities := make([]games.GameStatEntity, 0, len(passedGames))
 
 	for _, passedGame := range passedGames {
-		// short status "FT" for finished games
-		if passedGame.Status.Short != "FT" {
+		if passedGame.Status.Short != "FT" && passedGame.Status.Short != "AOT" {
 			continue
 		}
 		gameStatEntity := a.entityTransformer.TransformWithoutPlayers(passedGame)

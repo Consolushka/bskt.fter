@@ -1,9 +1,33 @@
 package infobasket
 
 import (
+	"IMP/app/internal/core/tournaments"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// TestEntityTransformer_GameDuration проверяет длительность матча без овертайма и с одним или двумя овертаймами.
+func TestEntityTransformer_GameDuration(t *testing.T) {
+	transformer := NewEntityTransformer()
+	game := GameBoxScoreResponse{
+		GameDate:    "14.02.2026",
+		GameTimeMsk: "21.30",
+		GameTeams:   []TeamBoxScoreDto{{TeamNumber: 1, TeamID: 42}, {TeamNumber: 2, TeamID: 43}},
+	}
+	overtime := 5
+	tournament := tournaments.TournamentModel{RegulationDuration: 40, OvertimeDuration: &overtime}
+	for periods, want := range map[int]int{4: 40, 5: 45, 6: 50} {
+		game.MaxPeriod = periods
+		entity, err := transformer.Transform(game)
+		require.NoError(t, err)
+		duration, err := tournament.GameDuration(entity.Periods)
+		require.NoError(t, err)
+		assert.Equal(t, want, duration, "periods: %d", periods)
+	}
+}
 
 func TestEntityTransformer_Transform(t *testing.T) {
 	transformer := EntityTransformer{}
@@ -67,10 +91,6 @@ func TestEntityTransformer_Transform(t *testing.T) {
 
 	if entity.HomeTeamExternalId != 2650 || entity.AwayTeamExternalId != 1390 {
 		t.Fatalf("unexpected team ids: %d, %d", entity.HomeTeamExternalId, entity.AwayTeamExternalId)
-	}
-	// 5 periods * 10 + 1 overtime * 5
-	if entity.GameModel.Duration != 55 {
-		t.Fatalf("unexpected duration: %d", entity.GameModel.Duration)
 	}
 
 	expectedScheduled, _ := time.Parse("02.01.2006 15.04", "14.02.2026 21.30")

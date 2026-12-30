@@ -3,7 +3,9 @@ package games
 import "IMP/app/internal/core/teams"
 
 type GameStatEntity struct {
-	GameModel          GameModel
+	GameModel GameModel
+	// Periods включает четыре основные четверти и все овертаймы.
+	Periods            int
 	ExternalGameId     string
 	HomeTeamExternalId int
 	AwayTeamExternalId int

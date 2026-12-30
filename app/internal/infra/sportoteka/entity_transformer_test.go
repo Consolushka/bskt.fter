@@ -1,9 +1,29 @@
 package sportoteka
 
 import (
+	"IMP/app/internal/core/tournaments"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// TestEntityTransformer_GameDuration проверяет длительность матча без овертайма и с одним или двумя овертаймами.
+func TestEntityTransformer_GameDuration(t *testing.T) {
+	transformer := NewEntityTransformer()
+	game := GameBoxScoreEntity{Teams: []TeamBoxScoreEntity{{TeamNumber: 1}, {TeamNumber: 2}}}
+	overtime := 5
+	tournament := tournaments.TournamentModel{RegulationDuration: 40, OvertimeDuration: &overtime}
+	for periods, want := range map[int]int{4: 40, 5: 45, 6: 50} {
+		game.Game.Periods = periods
+		entity, err := transformer.Transform(game)
+		require.NoError(t, err)
+		duration, err := tournament.GameDuration(entity.Periods)
+		require.NoError(t, err)
+		assert.Equal(t, want, duration, "periods: %d", periods)
+	}
+}
 
 func intPtr(v int) *int {
 	return &v
@@ -91,10 +111,6 @@ func TestEntityTransformer_Transform(t *testing.T) {
 
 	if entity.GameModel.ScheduledAt != scheduledAt {
 		t.Fatalf("unexpected scheduledAt: %v", entity.GameModel.ScheduledAt)
-	}
-	// 5 periods * 10 + 1 overtime period * 5 = 55
-	if entity.GameModel.Duration != 55 {
-		t.Fatalf("unexpected duration: %d", entity.GameModel.Duration)
 	}
 
 	if entity.HomeTeamStat.TeamModel.Name != "Home Team" {

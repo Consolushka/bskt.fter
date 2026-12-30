@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	compositelogger "github.com/Consolushka/golang.composite_logger/pkg"
@@ -42,11 +43,18 @@ func main() {
 	endStr := flag.String("end", "", "explicit end date YYYY-MM-DD (optional, overrides provider)")
 	tier := flag.Int("tier", -1, "tournament tier (optional)")
 	regulationDuration := flag.Int("regulation-duration", 0, "regulation duration in minutes")
+	overtime := flag.String("overtime-duration", "5", "minutes per overtime or untimed")
 	flag.Parse()
 
 	if *name == "" || *leagueName == "" || *leagueAlias == "" || *provider == "" {
 		fmt.Fprintln(os.Stderr, "name, league-name, league-alias and provider are required")
 		flag.Usage()
+		os.Exit(2)
+	}
+
+	overtimeDuration, err := parseOvertimeDuration(*overtime)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 
@@ -84,6 +92,7 @@ func main() {
 		EndAt:              mustParseDate("end", *endStr),
 		Tier:               optionalTier(*tier),
 		RegulationDuration: *regulationDuration,
+		OvertimeDuration:   overtimeDuration,
 	})
 	if err != nil {
 		compositelogger.Error("Failed to create tournament", map[string]interface{}{"error": err})
@@ -92,6 +101,18 @@ func main() {
 
 	fmt.Printf("Created tournament id=%d name=%q leagueId=%d start=%s end=%s\n",
 		created.Id, created.Name, created.LeagueId, formatDate(created.StartAt), formatDate(created.EndAt))
+}
+
+func parseOvertimeDuration(raw string) (*int, error) {
+	if raw == "untimed" {
+		return nil, nil //nolint:nilnil // NULL в базе означает овертайм без таймера.
+	}
+	minutes, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || minutes <= 0 {
+		return nil, fmt.Errorf("invalid -overtime-duration %q (want positive minutes or untimed)", raw)
+	}
+	value := int(minutes)
+	return &value, nil
 }
 
 func optionalString(v string) *string {

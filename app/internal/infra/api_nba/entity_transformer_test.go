@@ -4,12 +4,27 @@ import (
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
+	"IMP/app/internal/core/tournaments"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// TestEntityTransformer_GameDuration проверяет длительность матча NBA с учётом овертаймов.
+func TestEntityTransformer_GameDuration(t *testing.T) {
+	transformer := NewEntityTransformer()
+	overtime := 5
+	tournament := tournaments.TournamentModel{RegulationDuration: 48, OvertimeDuration: &overtime}
+	for periods, want := range map[int]int{4: 48, 5: 53, 6: 58} {
+		game := GameEntity{Periods: GamePeriodsEntity{Total: periods}}
+		entity := transformer.TransformWithoutPlayers(game)
+		duration, err := tournament.GameDuration(entity.Periods)
+		require.NoError(t, err)
+		assert.Equal(t, want, duration, "periods: %d", periods)
+	}
+}
 
 func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
 	transformer := EntityTransformer{}
@@ -50,7 +65,7 @@ func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
 	result := transformer.TransformWithoutPlayers(inputGame)
 
 	assert.Equal(t, time.Date(2023, 12, 25, 20, 0, 0, 0, time.UTC), result.GameModel.ScheduledAt)
-	assert.Equal(t, 48, result.GameModel.Duration)
+	assert.Equal(t, 4, result.Periods)
 	assert.Equal(t, "Lakers", result.HomeTeamStat.TeamModel.Name)
 	assert.Equal(t, "Los Angeles", result.HomeTeamStat.TeamModel.HomeTown)
 	assert.Equal(t, 115, result.HomeTeamStat.GameTeamStatModel.Score)

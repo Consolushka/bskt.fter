@@ -4,6 +4,7 @@ import (
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
+	"IMP/app/internal/core/tournaments"
 	"encoding/json"
 	"os"
 	"testing"
@@ -59,6 +60,7 @@ func fixtureGame(t *testing.T) games.GameStatEntity {
 func fixtureGameWithBoxScore(t *testing.T) games.GameStatEntity {
 	t.Helper()
 	game := fixtureGame(t)
+	game.GameModel.Duration = 48
 	summary := loadFixture[SummaryResponse](t, "summary_401909888.json")
 	require.NoError(t, NewEntityTransformer().MapBoxScore(summary, &game))
 	return game
@@ -89,7 +91,7 @@ func TestEntityTransformer_TransformEvent_Fixture(t *testing.T) {
 		}
 	}
 	assert.Equal(t, time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC), target.GameModel.ScheduledAt)
-	assert.Equal(t, 48, target.GameModel.Duration)
+	assert.Equal(t, 4, target.Periods)
 	assert.Equal(t, fixtureEventId, target.ExternalGameId)
 	assert.Equal(t, 16, target.HomeTeamExternalId)
 	assert.Equal(t, 9, target.AwayTeamExternalId)
@@ -141,11 +143,15 @@ func TestEntityTransformer_TransformEvent_KeepsPlayoffsAndPlayIn(t *testing.T) {
 }
 
 func TestEntityTransformer_TransformEvent_Overtime(t *testing.T) {
+	overtime := 5
+	tournament := tournaments.TournamentModel{RegulationDuration: 48, OvertimeDuration: &overtime}
 	for period, want := range map[int]int{5: 53, 6: 58} {
 		game, ok, err := NewEntityTransformer().TransformEvent(manualEvent(seasonTypeRegular, period))
 		require.NoError(t, err)
 		require.True(t, ok)
-		assert.Equal(t, want, game.GameModel.Duration, "period %d", period)
+		duration, err := tournament.GameDuration(game.Periods)
+		require.NoError(t, err)
+		assert.Equal(t, want, duration, "period %d", period)
 	}
 }
 

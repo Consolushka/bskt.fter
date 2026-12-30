@@ -35,18 +35,9 @@ func (e *EntityTransformer) Transform(game GameBoxScoreEntity) (games.GameStatEn
 		}
 	}
 
-	duration := 0
-	for i := 0; i < game.Game.Periods; i++ {
-		if i <= 4 {
-			duration += 10
-		} else {
-			duration += 5
-		}
-	}
-
 	return games.GameStatEntity{
+		Periods: game.Game.Periods,
 		GameModel: games.GameModel{
-			Duration:    duration,
 			ScheduledAt: game.Game.ScheduledTime,
 		},
 		HomeTeamStat: e.teamTransform(game.Team1, homeTeamStats, awayTeamStats.Total.Points),

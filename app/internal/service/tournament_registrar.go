@@ -4,8 +4,10 @@ import (
 	"IMP/app/internal/core/leagues"
 	"IMP/app/internal/core/tournaments"
 	"IMP/app/internal/ports"
+	"IMP/app/internal/service/providers"
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	compositelogger "github.com/Consolushka/golang.composite_logger/pkg"
@@ -33,6 +35,8 @@ type CreateTournamentInput struct {
 	EndAt              *time.Time
 	Tier               *int16
 	RegulationDuration int
+	// OvertimeDuration задаёт минуты одного овертайма. Для игры без таймера передайте nil.
+	OvertimeDuration *int
 }
 
 type TournamentRegistrar struct {
@@ -57,6 +61,12 @@ func NewTournamentRegistrar(
 // определяет даты сезона, гарантирует наличие лиги и атомарно сохраняет
 // турнир с привязкой к провайдеру.
 func (r *TournamentRegistrar) Create(input CreateTournamentInput) (tournaments.TournamentModel, error) {
+	if input.OvertimeDuration != nil && (*input.OvertimeDuration <= 0 || *input.OvertimeDuration > math.MaxInt32) {
+		return tournaments.TournamentModel{}, fmt.Errorf("invalid overtime duration: %d", *input.OvertimeDuration)
+	}
+	if input.RegulationDuration < 0 || input.RegulationDuration > math.MaxInt32 {
+		return tournaments.TournamentModel{}, fmt.Errorf("invalid regulation duration: %d", input.RegulationDuration)
+	}
 	// Фабрика заодно валидирует, что для провайдера переданы нужные externalId/params.
 	provider, err := r.newProvider(input.ProviderName, input.ExternalId, input.Params)
 	if err != nil {
@@ -88,7 +98,8 @@ func (r *TournamentRegistrar) Create(input CreateTournamentInput) (tournaments.T
 			Tier:               input.Tier,
 			StartAt:            start,
 			EndAt:              end,
-			RegulationDuration: input.RegulationDuration,
+			RegulationDuration: regulationDuration(input.ProviderName, input.RegulationDuration),
+			OvertimeDuration:   input.OvertimeDuration,
 		},
 		tournaments.TournamentProvider{
 			ProviderName: input.ProviderName,
@@ -101,6 +112,17 @@ func (r *TournamentRegistrar) Create(input CreateTournamentInput) (tournaments.T
 	}
 
 	return created, nil
+}
+
+// Старые версии команды регистрации записывали ноль, если флаг не был задан.
+func regulationDuration(provider string, minutes int) int {
+	if minutes != 0 {
+		return minutes
+	}
+	if provider == providers.ApiNba || provider == providers.EspnNba {
+		return 48
+	}
+	return 40
 }
 
 // resolvePeriod определяет даты сезона по приоритету:

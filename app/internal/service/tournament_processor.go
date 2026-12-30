@@ -36,6 +36,7 @@ func NewTournamentProcessor(statsProvider ports.StatsProvider, serviceInterface 
 		teamIdScope = scoped.TeamIdScope()
 	}
 
+	tournament.RegulationDuration = regulationDuration(tournament.Provider.ProviderName, tournament.RegulationDuration)
 	return &TournamentProcessor{
 		tournament:         tournament,
 		statsProvider:      statsProvider,
@@ -64,6 +65,18 @@ func (t TournamentProcessor) ProcessByPeriod(from, to time.Time) (int, error) {
 
 	for _, gameEntity := range gameEntities {
 		gameEntity.GameModel.TournamentId = t.tournament.Id
+		duration, err := t.tournament.GameDuration(gameEntity.Periods)
+		if err != nil {
+			composite_logger.Warn("Cannot determine game duration", map[string]interface{}{
+				"tournamentId":   t.tournament.Id,
+				"externalGameId": gameEntity.ExternalGameId,
+				"scheduledAt":    gameEntity.GameModel.ScheduledAt,
+				"periods":        gameEntity.Periods,
+				"error":          err,
+			})
+			continue
+		}
+		gameEntity.GameModel.Duration = duration
 
 		// Команды ищем до проверки существования игры: название игры — часть её ключа
 		// и собирается из алиасов команд, лежащих в базе.

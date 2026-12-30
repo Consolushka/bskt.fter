@@ -37,10 +37,6 @@ const (
 
 	competitionTypeAllStar = "ALLSTAR"
 
-	regulationPeriods       = 4
-	regulationPeriodMinutes = 12
-	overtimePeriodMinutes   = 5
-
 	// ESPN отдаёт минуты без секунд; запасной разбор — time.RFC3339.
 	eventDateLayout = "2006-01-02T15:04Z"
 )
@@ -101,12 +97,10 @@ func (e EntityTransformer) TransformEvent(event EventEntity) (games.GameStatEnti
 		return games.GameStatEntity{}, false, fmt.Errorf("event %s: away team id: %w", event.Id, err)
 	}
 
-	overtimes := max(0, comp.Status.Period-regulationPeriods)
-
 	return games.GameStatEntity{
+		Periods: comp.Status.Period,
 		GameModel: games.GameModel{
 			ScheduledAt: scheduledAt,
-			Duration:    regulationPeriods*regulationPeriodMinutes + overtimes*overtimePeriodMinutes,
 		},
 		ExternalGameId:     event.Id,
 		HomeTeamExternalId: homeId,

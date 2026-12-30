@@ -24,23 +24,14 @@ func (e *EntityTransformer) Transform(game GameBoxScoreResponse) (games.GameStat
 		return games.GameStatEntity{}, fmt.Errorf("time.Parse with %s, %v for infobasket,  returned error: %w", "02.01.2006 15.04", game.GameDate+" "+game.GameTimeMsk, err)
 	}
 
-	duration := 0
-	for i := 0; i < game.MaxPeriod; i++ {
-		if i <= 4 {
-			duration += 10
-		} else {
-			duration += 5
-		}
-	}
-
 	if len(game.GameTeams) < 2 {
 		return games.GameStatEntity{}, fmt.Errorf("not enough teams in game: %d", len(game.GameTeams))
 	}
 
 	return games.GameStatEntity{
+		Periods: game.MaxPeriod,
 		GameModel: games.GameModel{
 			ScheduledAt: parse,
-			Duration:    duration,
 		},
 		HomeTeamStat:       e.transformTeam(game.GameTeams[0], game.GameTeams[1].Score),
 		AwayTeamStat:       e.transformTeam(game.GameTeams[1], game.GameTeams[0].Score),

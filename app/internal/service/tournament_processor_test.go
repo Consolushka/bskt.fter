@@ -48,6 +48,53 @@ func TestNewTournamentProcessor(t *testing.T) {
 	assert.Equal(t, "ESPN_NBA", processor.teamIdScope)
 }
 
+// TestTournamentProcessor_GameDuration проверяет время до запроса протокола и при сохранении.
+func TestTournamentProcessor_GameDuration(t *testing.T) {
+	three, five := 3, 5
+	for _, tc := range []struct {
+		name          string
+		regulation    int
+		overtime      *int
+		periods, want int
+	}{
+		{"custom regulation and two overtimes", 32, &three, 6, 38},
+		{"legacy NBA without regulation", 0, &five, 5, 53},
+		{"untimed overtime skips only tied game", 40, nil, 4, 40},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			stats := stats_provider.NewMockStatsProvider(ctrl)
+			gamesRepo := games_repo.NewMockGamesRepo(ctrl)
+			teamsRepo := teams_repo.NewMockTeamsRepo(ctrl)
+			persistence := NewMockPersistenceServiceInterface(ctrl)
+			aggregator := ports.NewMockAggregator(ctrl)
+			tournament := tournaments.TournamentModel{
+				Id: 7, RegulationDuration: tc.regulation, OvertimeDuration: tc.overtime,
+				Provider: tournaments.TournamentProvider{ProviderName: "API_NBA"},
+			}
+			input := []games.GameStatEntity{{Periods: tc.periods}}
+			if tc.overtime == nil {
+				input = append([]games.GameStatEntity{{Periods: 5}}, input...)
+			}
+			stats.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return(input, nil)
+			expectTeamsFoundByName(teamsRepo, "LAL", "BOS", 1)
+			gamesRepo.EXPECT().Exists(gomock.Any()).Return(false, nil)
+			stats.EXPECT().EnrichGameStats(gomock.Any()).DoAndReturn(func(game games.GameStatEntity) (games.GameStatEntity, error) {
+				assert.Equal(t, tc.want, game.GameModel.Duration)
+				return game, nil
+			})
+			persistence.EXPECT().SaveGame(gomock.Any()).Do(func(game games.GameStatEntity) {
+				assert.Equal(t, tc.want, game.GameModel.Duration)
+			}).Return(nil)
+			aggregator.EXPECT().NotifyGameImported(tournament.Id).Return(nil)
+			processor := NewTournamentProcessor(stats, persistence, players_repo.NewMockPlayersRepo(ctrl), teamsRepo, gamesRepo, aggregator, tournament)
+			count, err := processor.ProcessByPeriod(time.Time{}, time.Time{})
+			require.NoError(t, err)
+			assert.Equal(t, 1, count)
+		})
+	}
+}
+
 func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 	from := time.Date(2026, 2, 14, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 2, 14, 23, 59, 59, 0, time.UTC)
@@ -83,7 +130,7 @@ func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
 
 		gameEntities := []games.GameStatEntity{
-			{GameModel: games.GameModel{Title: "LAL - BOS", ScheduledAt: from}},
+			{Periods: 4, GameModel: games.GameModel{Title: "LAL - BOS", ScheduledAt: from}},
 		}
 
 		mockStats.EXPECT().GetGamesStatsByPeriod(from, to).Return(gameEntities, nil)
@@ -108,7 +155,7 @@ func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 		mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
 
-		gameEntity := games.GameStatEntity{GameModel: games.GameModel{Title: "MIA - NYK", ScheduledAt: from}}
+		gameEntity := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "MIA - NYK", ScheduledAt: from}}
 
 		mockStats.EXPECT().GetGamesStatsByPeriod(from, to).Return([]games.GameStatEntity{gameEntity}, nil)
 		expectTeamsFoundByName(mockTeams, "LAL", "BOS", 1)
@@ -135,7 +182,7 @@ func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 		mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
 
-		gameEntity := games.GameStatEntity{GameModel: games.GameModel{Title: "DAL - PHX", ScheduledAt: from}}
+		gameEntity := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "DAL - PHX", ScheduledAt: from}}
 
 		mockStats.EXPECT().GetGamesStatsByPeriod(from, to).Return([]games.GameStatEntity{gameEntity}, nil)
 		expectTeamsFoundByName(mockTeams, "LAL", "BOS", 1)
@@ -159,8 +206,8 @@ func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 		mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
 
-		game1 := games.GameStatEntity{GameModel: games.GameModel{Title: "GAME-1", ScheduledAt: from}}
-		game2 := games.GameStatEntity{GameModel: games.GameModel{Title: "GAME-2", ScheduledAt: from}}
+		game1 := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "GAME-1", ScheduledAt: from}}
+		game2 := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "GAME-2", ScheduledAt: from}}
 
 		mockStats.EXPECT().GetGamesStatsByPeriod(from, to).Return([]games.GameStatEntity{game1, game2}, nil)
 		expectTeamsFoundByName(mockTeams, "LAL", "BOS", 2)
@@ -190,8 +237,8 @@ func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 		mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
 
-		game1 := games.GameStatEntity{GameModel: games.GameModel{Title: "SAVE-1", ScheduledAt: from}}
-		game2 := games.GameStatEntity{GameModel: games.GameModel{Title: "SAVE-2", ScheduledAt: from}}
+		game1 := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "SAVE-1", ScheduledAt: from}}
+		game2 := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "SAVE-2", ScheduledAt: from}}
 
 		mockStats.EXPECT().GetGamesStatsByPeriod(from, to).Return([]games.GameStatEntity{game1, game2}, nil)
 		expectTeamsFoundByName(mockTeams, "LAL", "BOS", 2)
@@ -222,7 +269,7 @@ func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 		mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
 
-		game := games.GameStatEntity{GameModel: games.GameModel{Title: "PLAYERS-ERR", ScheduledAt: from}}
+		game := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "PLAYERS-ERR", ScheduledAt: from}}
 		enriched := games.GameStatEntity{
 			GameModel: game.GameModel,
 			HomeTeamStat: teams.TeamStatEntity{
@@ -259,7 +306,7 @@ func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 		mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
 
-		game := games.GameStatEntity{GameModel: games.GameModel{Title: "BIO-ERR", ScheduledAt: from}}
+		game := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "BIO-ERR", ScheduledAt: from}}
 		enriched := games.GameStatEntity{
 			GameModel: game.GameModel,
 			HomeTeamStat: teams.TeamStatEntity{
@@ -300,7 +347,7 @@ func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 		mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
 
-		game := games.GameStatEntity{GameModel: games.GameModel{Title: "BIO-OK", ScheduledAt: from}}
+		game := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "BIO-OK", ScheduledAt: from}}
 		enriched := games.GameStatEntity{
 			GameModel: game.GameModel,
 			HomeTeamStat: teams.TeamStatEntity{
@@ -397,7 +444,7 @@ func TestTournamentProcessor_ProcessByPeriod_WarnsAboutGamesOutsideTournamentDat
 
 			gameEntities := make([]games.GameStatEntity, 0, len(tc.scheduledAt))
 			for _, scheduledAt := range tc.scheduledAt {
-				gameEntities = append(gameEntities, games.GameStatEntity{GameModel: games.GameModel{Title: "LAL - BOS", ScheduledAt: scheduledAt}})
+				gameEntities = append(gameEntities, games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "LAL - BOS", ScheduledAt: scheduledAt}})
 			}
 
 			mockStats := stats_provider.NewMockStatsProvider(ctrl)
@@ -431,7 +478,7 @@ func TestTournamentProcessor_ProcessByPeriod_WarnsAboutGamesOutsideTournamentDat
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 
-		game := games.GameStatEntity{GameModel: games.GameModel{Title: "LAL - BOS", ScheduledAt: afterEnd}}
+		game := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{Title: "LAL - BOS", ScheduledAt: afterEnd}}
 
 		mockStats := stats_provider.NewMockStatsProvider(ctrl)
 		mockStats.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return([]games.GameStatEntity{game}, nil)
@@ -485,6 +532,7 @@ var teamsTournament = tournaments.TournamentModel{Id: 7, Provider: tournaments.T
 // providerGame — игра в том виде, в каком её отдаёт провайдер: с обрезанным сокращением гостей в названии.
 func providerGame(homeId, awayId int) games.GameStatEntity {
 	return games.GameStatEntity{
+		Periods:            4,
 		GameModel:          games.GameModel{Title: "UNIT - BK \"Ta", ScheduledAt: time.Date(2026, 2, 14, 19, 0, 0, 0, time.UTC)},
 		HomeTeamExternalId: homeId,
 		AwayTeamExternalId: awayId,

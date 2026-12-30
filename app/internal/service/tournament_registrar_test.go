@@ -67,6 +67,13 @@ func captureCreate(repo *tournaments_repo.MockTournamentsRepo, captured *tournam
 }
 
 func TestTournamentRegistrar_Create(t *testing.T) {
+	t.Run("rejects nonpositive overtime before provider lookup", func(t *testing.T) {
+		for _, invalid := range []int{0, -1} {
+			_, err := (&TournamentRegistrar{}).Create(CreateTournamentInput{OvertimeDuration: &invalid})
+			require.ErrorContains(t, err, "overtime")
+		}
+	})
+
 	t.Run("explicit dates take precedence over provider", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
@@ -84,12 +91,17 @@ func TestTournamentRegistrar_Create(t *testing.T) {
 		var captured tournaments.TournamentModel
 		captureCreate(repo, &captured)
 
+		overtime := 3
 		_, err := registrar.Create(CreateTournamentInput{
 			Name: "T", ProviderName: "API_BASKETBALL", Season: "2025",
-			StartAt: &start, EndAt: &end,
+			OvertimeDuration: &overtime,
+			StartAt:          &start,
+			EndAt:            &end,
 		})
 
 		require.NoError(t, err)
+		assert.Equal(t, &overtime, captured.OvertimeDuration)
+		assert.Equal(t, 40, captured.RegulationDuration)
 		require.NotNil(t, captured.StartAt)
 		require.NotNil(t, captured.EndAt)
 		assert.Equal(t, start, *captured.StartAt)
@@ -135,6 +147,7 @@ func TestTournamentRegistrar_Create(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, captured.StartAt)
 		assert.Nil(t, captured.EndAt)
+		assert.Nil(t, captured.OvertimeDuration)
 	})
 
 	t.Run("leaves dates empty when provider returns an error", func(t *testing.T) {
