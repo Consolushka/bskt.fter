@@ -1,13 +1,66 @@
 package sportoteka
 
 import (
+	"IMP/app/internal/core/tournaments"
 	"IMP/app/internal/infra/calendar"
-
-	"github.com/stretchr/testify/require"
-
+	"encoding/json"
+	"os"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// TestEntityTransformer_GameDuration проверяет расчёт минут по протоколу и отказ при неверном числе периодов.
+func TestEntityTransformer_GameDuration(t *testing.T) {
+	game := fixtureBoxScore(t)
+	transformer := NewEntityTransformer()
+	overtime := 5
+	tournament := tournaments.TournamentModel{RegulationDuration: 40, OvertimeDuration: &overtime}
+	for periods, want := range map[int]int{4: 40, 5: 45, 6: 50} {
+		game.Game.Periods = intPtr(periods)
+		entity, err := transformer.Transform(game)
+		require.NoError(t, err)
+		assert.Equal(t, periods, entity.Periods)
+		assert.Zero(t, entity.GameModel.Duration)
+		duration, err := tournament.GameDuration(entity.Periods)
+		require.NoError(t, err)
+		assert.Equal(t, want, duration, "periods: %d", periods)
+	}
+	for _, invalid := range []*int{nil, intPtr(0), intPtr(-1)} {
+		game.Game.Periods = invalid
+		_, err := transformer.Transform(game)
+		require.EqualError(t, err, "invalid number of periods")
+	}
+}
+
+// TestTransformFullScore сверяет число периодов с разбивкой счёта, если она есть в протоколе.
+func TestTransformFullScore(t *testing.T) {
+	game := fixtureBoxScore(t)
+	transformer := NewEntityTransformer()
+	for _, tc := range []struct {
+		score   string
+		wantErr string
+	}{
+		{"", ""},
+		{"  ", ""},
+		{"11:13,10:27,12:12,14:18", ""},
+		{"11:13, 10:27, 12:12, 14:18", ""},
+		{"11:13,10:27,12:12", "periods disagree with fullScore"},
+		{"11:13,10:27,12:12,14:18,0:0", "periods disagree with fullScore"},
+		{"11:13,,12:12,14:18", "invalid fullScore"},
+		{"11:13,10:27,12:12,14:", "invalid fullScore"},
+	} {
+		game.Game.FullScore = tc.score
+		_, err := transformer.Transform(game)
+		if tc.wantErr == "" {
+			require.NoError(t, err, "fullScore %q", tc.score)
+		} else {
+			require.EqualError(t, err, tc.wantErr, "fullScore %q", tc.score)
+		}
+	}
+}
 
 // TestCheckedSides проверяет стороны и обязательный счёт в статистике каждой команды.
 func TestCheckedSides(t *testing.T) {
@@ -117,10 +170,6 @@ func TestEntityTransformer_Transform(t *testing.T) {
 
 	if entity.GameModel.ScheduledAt != scheduledAt {
 		t.Fatalf("unexpected scheduledAt: %v", entity.GameModel.ScheduledAt)
-	}
-	// 5 periods * 10 + 1 overtime period * 5 = 55
-	if entity.GameModel.Duration != 55 {
-		t.Fatalf("unexpected duration: %d", entity.GameModel.Duration)
 	}
 
 	if entity.HomeTeamStat.TeamModel.Name != "Home Team" {
@@ -252,6 +301,15 @@ func TestEntityTransformer_PlayerTransform(t *testing.T) {
 			t.Errorf("expected %f percentage, got %f", expected, result.GameTeamPlayerStatModel.FieldGoalsPercentage)
 		}
 	})
+}
+
+func fixtureBoxScore(t *testing.T) GameBoxScoreEntity {
+	t.Helper()
+	data, err := os.ReadFile("testdata/boxscore.json")
+	require.NoError(t, err)
+	var box GameBoxScoreResponse
+	require.NoError(t, json.Unmarshal(data, &box))
+	return box.Result
 }
 
 func intPtr(v int) *int {

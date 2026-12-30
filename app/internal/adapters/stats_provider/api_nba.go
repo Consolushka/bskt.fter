@@ -86,7 +86,7 @@ func (a ApiNbaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time) ([
 			if game.GameModel.ScheduledAt.IsZero() {
 				game.RetryDateUTC = day
 			}
-			entries = append(entries, calendarEntry{game: game, periods: raw.Periods.Total})
+			entries = append(entries, calendarEntry{game: game})
 		}
 	}
 	return uniqueGames(entries, "API_NBA", a.options), nil

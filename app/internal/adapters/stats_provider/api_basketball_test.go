@@ -48,6 +48,14 @@ func TestApiBasketballStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 					},
 				},
 				{
+					Id: 454570, Date: calendar.GameTime(from), League: api_basketball.League{Id: 12},
+					Status: api_basketball.Status{Short: "AOT"},
+					Teams: api_basketball.Teams{
+						Home: api_basketball.Team{Id: 683},
+						Away: api_basketball.Team{Id: 684},
+					},
+				},
+				{
 					Id: 111, // Wrong league
 					League: api_basketball.League{
 						Id: 999,
@@ -59,8 +67,9 @@ func TestApiBasketballStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 	result, err := adapter.GetGamesStatsByPeriod(from, to)
 
 	require.NoError(t, err)
-	require.Len(t, result, 1)
+	require.Len(t, result, 2)
 	assert.Equal(t, "454569", result[0].ExternalGameId)
+	assert.Equal(t, 5, result[1].Periods)
 }
 
 func TestApiBasketballStatsProviderAdapter_EnrichGameStats(t *testing.T) {
@@ -159,24 +168,42 @@ func TestApiBasketballStatsProviderAdapter_GetTournamentPeriod(t *testing.T) {
 	})
 }
 
-// TestBasketballFinalCopy проверяет обе перестановки завершённой игры с незавершённой.
+// TestBasketballFinalCopy проверяет отбор завершённых игр и конфликт овертайма в обоих порядках.
 func TestBasketballFinalCopy(t *testing.T) {
 	day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, status := range []string{"FT", "AOT"} {
-		for _, reverse := range []bool{false, true} {
+	game := api_basketball.GameEntity{
+		Id: 1, Date: calendar.GameTime(day), League: api_basketball.League{Id: 12},
+		Teams: api_basketball.Teams{Home: api_basketball.Team{Id: 1}, Away: api_basketball.Team{Id: 2}},
+	}
+	for _, tc := range []struct {
+		first, second string
+		wantPeriods   int
+	}{
+		{"NS", "FT", 4}, {"FT", "NS", 4},
+		{"NS", "AOT", 5}, {"AOT", "NS", 5},
+		{"FT", "AOT", 0}, {"AOT", "FT", 0},
+	} {
+		t.Run(tc.first+"_"+tc.second, func(t *testing.T) {
 			client := api_basketball.NewMockClientInterface(gomock.NewController(t))
-			adapter := NewApiBasketballStatsProviderAdapter(client, 12, ports.PollOptions{})
-			final := api_basketball.GameEntity{Id: 1, Date: calendar.GameTime(day), League: api_basketball.League{Id: 12}, Status: api_basketball.Status{Short: status}, Teams: api_basketball.Teams{Home: api_basketball.Team{Id: 1}, Away: api_basketball.Team{Id: 2}}}
-			pending := final
-			pending.Status.Short = "NS"
-			rows := []api_basketball.GameEntity{pending, final}
-			if reverse {
-				rows[0], rows[1] = rows[1], rows[0]
-			}
+			var warnings []string
+			adapter := NewApiBasketballStatsProviderAdapter(client, 12, ports.PollOptions{
+				OnSkippedGame: func(scope string, skipped games.GameStatEntity, reason string) {
+					warnings = append(warnings, scope+" "+skipped.ExternalGameId+" "+reason)
+				},
+			})
+			rows := []api_basketball.GameEntity{game, game}
+			rows[0].Status.Short, rows[1].Status.Short = tc.first, tc.second
 			client.EXPECT().Games(0, "2026-01-01", "", "", "", "").Return(api_basketball.GamesResponse{Response: rows}, nil)
 			result, err := adapter.GetGamesStatsByPeriod(day, day)
 			require.NoError(t, err)
+			if tc.wantPeriods == 0 {
+				assert.Empty(t, result)
+				assert.Equal(t, []string{"API_BASKETBALL 1 conflicting calendar entries"}, warnings)
+				return
+			}
+			assert.Empty(t, warnings)
 			require.Len(t, result, 1)
-		}
+			assert.Equal(t, tc.wantPeriods, result[0].Periods)
+		})
 	}
 }

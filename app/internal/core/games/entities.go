@@ -8,7 +8,9 @@ import (
 
 // GameStatEntity содержит игру, стороны и статистику участников.
 type GameStatEntity struct {
-	GameModel      GameModel
+	GameModel GameModel
+	// Periods включает четыре основные четверти и все овертаймы.
+	Periods        int
 	ExternalGameId string
 	// RetryDateUTC задаёт день ручного повтора, когда день отбора может отличаться от времени игры.
 	RetryDateUTC       time.Time

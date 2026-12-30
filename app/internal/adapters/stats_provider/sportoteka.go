@@ -162,9 +162,10 @@ func (s SportotekaStatsProviderAdapter) readSportGame(entry sportoteka.CalendarG
 		game.AwayTeamStat.PlayerStats = mapped.AwayTeamStat.PlayerStats
 		return reject(err.Error())
 	}
-	game.GameModel = mapped.GameModel
-	game.HomeTeamStat, game.AwayTeamStat = mapped.HomeTeamStat, mapped.AwayTeamStat
-	game.HomeTeamStat.TeamModel.Name, game.AwayTeamStat.TeamModel.Name = entry.Team1.Name, entry.Team2.Name
+	mapped.ExternalGameId = game.ExternalGameId
+	mapped.HomeTeamExternalId, mapped.AwayTeamExternalId = game.HomeTeamExternalId, game.AwayTeamExternalId
+	mapped.HomeTeamStat.TeamModel.Name, mapped.AwayTeamStat.TeamModel.Name = entry.Team1.Name, entry.Team2.Name
+	*game = mapped
 	return true
 }
 

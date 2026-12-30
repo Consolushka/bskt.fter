@@ -279,7 +279,7 @@ func TestPlayerIDDecoder(t *testing.T) {
 					continue
 				}
 				require.Len(t, list, 1)
-				game, err := tc.provider.EnrichGameStats(list[0])
+				game, err := tc.provider.EnrichGameStats(tc.withDuration(t, list[0]))
 				if wrongType {
 					require.Error(t, err)
 					continue
@@ -311,6 +311,7 @@ func mapScope(provider string) string {
 
 type decoderCase struct {
 	provider                      ports.StatsProvider
+	tournament                    tournaments.TournamentModel
 	day                           time.Time
 	row, gameID, time, empty, box string
 	pack                          func(string) string
@@ -320,10 +321,12 @@ type decoderCase struct {
 func decoderFixture(t *testing.T, provider string) *decoderCase {
 	t.Helper()
 	tc := &decoderCase{day: time.Date(2026, 9, 7, 20, 0, 0, 0, time.UTC), gameID: `"id":391053`, empty: `{"results":0,"response":[]}`}
+	five := 5
+	tc.tournament = tournaments.TournamentModel{RegulationDuration: regulationDuration(provider, 0), OvertimeDuration: &five}
 	tc.pack = func(rows string) string { return `{"results":2,"response":[` + rows + "]}" }
 	switch provider {
 	case providers.ApiNba:
-		tc.row = `{"id":391053,"date":{"start":"2026-09-07T20:30:00Z","duration":"2:00"},"status":{"short":3},"teams":{"home":{"id":813},"visitors":{"id":814}},"scores":{"home":{"points":80},"visitors":{"points":75}}}`
+		tc.row = `{"id":391053,"date":{"start":"2026-09-07T20:30:00Z","duration":"2:00"},"periods":{"total":4},"status":{"short":3},"teams":{"home":{"id":813},"visitors":{"id":814}},"scores":{"home":{"points":80},"visitors":{"points":75}}}`
 		tc.time = `"start":"2026-09-07T20:30:00Z"`
 		tc.box = readProviderData(t, "api_nba/testdata/players_statistics.json")
 	case providers.ApiBasketball:
@@ -358,6 +361,15 @@ func decoderFixture(t *testing.T, provider string) *decoderCase {
 	return tc
 }
 
+func (tc *decoderCase) withDuration(t *testing.T, game games.GameStatEntity) games.GameStatEntity {
+	t.Helper()
+	// Тесты вызывают провайдера напрямую, без процессора, который обычно задаёт длительность.
+	duration, err := tc.tournament.GameDuration(game.Periods)
+	require.NoError(t, err)
+	game.GameModel.Duration = duration
+	return game
+}
+
 func (tc *decoderCase) check(t *testing.T, broken string) {
 	t.Helper()
 	tc.warnings = 0
@@ -372,8 +384,10 @@ func (tc *decoderCase) check(t *testing.T, broken string) {
 	gamesList, err := tc.provider.GetGamesStatsByPeriod(tc.day, tc.day.Add(time.Hour))
 	require.NoError(t, err)
 	require.Len(t, gamesList, 1)
-	game, err := tc.provider.EnrichGameStats(gamesList[0])
+	input := tc.withDuration(t, gamesList[0])
+	game, err := tc.provider.EnrichGameStats(input)
 	require.NoError(t, err)
+	require.Equal(t, input.GameModel.Duration, game.GameModel.Duration)
 	require.NotEmpty(t, game.HomeTeamStat.PlayerStats)
 	require.NotEmpty(t, game.AwayTeamStat.PlayerStats)
 	require.Equal(t, 1, tc.warnings)

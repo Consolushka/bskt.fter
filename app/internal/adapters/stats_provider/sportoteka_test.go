@@ -135,6 +135,49 @@ func TestSportotekaProtocol(t *testing.T) {
 	}
 }
 
+// TestSportotekaFullScore проверяет, что ошибка разбивки счёта не мешает загрузить другие матчи с тем же временем начала.
+func TestSportotekaFullScore(t *testing.T) {
+	client := sportoteka.NewMockClientInterface(gomock.NewController(t))
+	response := providerFixture[sportoteka.CalendarResponse](t, "sportoteka/testdata/calendar.json")
+	box := providerFixture[sportoteka.GameBoxScoreResponse](t, "sportoteka/testdata/boxscore.json")
+	day := time.Date(2026, 6, 4, 0, 0, 0, 0, time.UTC)
+	response.Items[0].Game.Periods = nil
+	response.Items = append(response.Items, response.Items[0], response.Items[0])
+	response.Items[1].Game.Id++
+	response.Items[2].Game.Id += 2
+	*response.TotalCount = len(response.Items)
+	client.EXPECT().Calendar("tag", 2026, day, day).Return(response, nil)
+
+	five, six := 5, 6
+	box.Result.Game.FullScore = "10:10,10:10,10:10,10:10,7:30"
+	client.EXPECT().BoxScore("1071200").Return(box, nil)
+	box.Result.Game.Id++
+	box.Result.Game.Periods = &five
+	client.EXPECT().BoxScore("1071201").Return(box, nil)
+	box.Result.Game.Id++
+	box.Result.Game.Periods = &six
+	box.Result.Game.FullScore = "10:10,10:10,10:10,10:10,3:3,4:27"
+	client.EXPECT().BoxScore("1071202").Return(box, nil)
+
+	var rejected []string
+	adapter := NewSportotekaStatsProvider(client, "tag", 2026, ports.PollOptions{
+		OnSkippedGame: func(scope string, game games.GameStatEntity, reason string) {
+			rejected = append(rejected, scope+" "+game.ExternalGameId+" "+reason)
+		},
+	})
+	result, err := adapter.GetGamesStatsByPeriod(day, day)
+	require.NoError(t, err)
+	require.Equal(t, []string{"SPORTOTEKA 1071200 periods disagree with fullScore"}, rejected)
+	require.Len(t, result, 2)
+	require.Equal(t, result[0].GameModel.ScheduledAt, result[1].GameModel.ScheduledAt)
+	require.Equal(t, "1071201", result[0].ExternalGameId)
+	require.Equal(t, "1071202", result[1].ExternalGameId)
+	require.Equal(t, 5, result[0].Periods)
+	require.Equal(t, 6, result[1].Periods)
+	require.Equal(t, 38116, result[0].HomeTeamExternalId)
+	require.Equal(t, 20675, result[0].AwayTeamExternalId)
+}
+
 // TestSportotekaUniqueGames проверяет порядок первых появлений и единственное предупреждение на конфликт.
 func TestSportotekaUniqueGames(t *testing.T) {
 	entry := providerFixture[sportoteka.CalendarResponse](t, "sportoteka/testdata/calendar.json").Items[0]

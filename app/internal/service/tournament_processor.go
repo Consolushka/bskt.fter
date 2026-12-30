@@ -42,6 +42,7 @@ func NewTournamentProcessor(statsProvider ports.StatsProvider, serviceInterface 
 		teamIdScope = scoped.TeamIdScope()
 	}
 
+	tournament.RegulationDuration = regulationDuration(tournament.Provider.ProviderName, tournament.RegulationDuration)
 	return &TournamentProcessor{
 		tournament:         tournament,
 		statsProvider:      statsProvider,
@@ -71,6 +72,12 @@ func (t TournamentProcessor) ProcessByPeriod(from, to time.Time) (int, error) {
 			warn(invalid.Error(), false)
 			continue
 		}
+		duration, err := t.tournament.GameDuration(gameEntity.Periods)
+		if err != nil {
+			warn(err.Error(), false)
+			continue
+		}
+		gameEntity.GameModel.Duration = duration
 		ready, lookupErr := t.prepareGame(&gameEntity)
 		if errors.Is(lookupErr, errMissingTeamName) {
 			warn(lookupErr.Error(), false)
@@ -312,7 +319,7 @@ func (t TournamentProcessor) ensurePlayerBio(row *players.PlayerStatisticEntity)
 func warnSkippedGame(tournament tournaments.TournamentModel, from, to time.Time, scope string, game games.GameStatEntity, reason string, known bool, conflict *AmbiguousPlayerError) {
 	fields := map[string]any{
 		"reason": reason, "scope": scope, "tournamentId": tournament.Id, "tournamentName": tournament.Name, "league": tournament.League.Name,
-		"externalGameId": game.ExternalGameId, "scheduledAt": game.GameModel.ScheduledAt, "title": game.GameModel.Title,
+		"externalGameId": game.ExternalGameId, "scheduledAt": game.GameModel.ScheduledAt, "title": game.GameModel.Title, "periods": game.Periods,
 		"homeTeam": game.HomeTeamStat.TeamModel.Name, "awayTeam": game.AwayTeamStat.TeamModel.Name,
 		"homeTeamId": game.HomeTeamStat.TeamModel.Id, "awayTeamId": game.AwayTeamStat.TeamModel.Id,
 		"homeTeamExternalId": game.HomeTeamExternalId, "awayTeamExternalId": game.AwayTeamExternalId,

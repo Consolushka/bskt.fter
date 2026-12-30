@@ -155,6 +155,7 @@ func TestEspnNbaStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 		game, ok, err := espn.NewEntityTransformer().TransformEvent(finishedEvent("1001", "2026-10-29T00:00Z", "MIN", "GS", 100, 90))
 		require.NoError(t, err)
 		require.True(t, ok)
+		game.GameModel.Duration = 48
 		return game
 	}
 

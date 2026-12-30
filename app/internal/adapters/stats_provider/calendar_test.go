@@ -12,26 +12,31 @@ import (
 // TestUniqueGames проверяет порядок игр и одно предупреждение на конфликтующий номер.
 func TestUniqueGames(t *testing.T) {
 	day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	first := calendarEntry{periods: 4, game: games.GameStatEntity{
+	entry := calendarEntry{game: games.GameStatEntity{
 		ExternalGameId: "20", HomeTeamExternalId: 1, AwayTeamExternalId: 2,
-		GameModel: games.GameModel{ScheduledAt: day, Duration: 48},
+		GameModel: games.GameModel{ScheduledAt: day},
+		Periods:   4,
 	}}
-	second, third := first, first
+	second, third := entry, entry
 	second.game.ExternalGameId, third.game.ExternalGameId = "30", "10"
 	for _, tc := range []struct {
-		name     string
-		periods  int
-		reason   string
-		conflict bool
+		name         string
+		firstPeriods int
+		otherPeriods int
+		reason       string
+		conflict     bool
 	}{
-		{"same instant in another zone", 4, "", false},
-		{"different periods at same duration", 3, "", true},
-		{"invalid middle copy", 4, "invalid event", true},
+		{"same instant in another zone", 4, 4, "", false},
+		{"regulation then overtime", 4, 5, "", true},
+		{"overtime then regulation", 5, 4, "", true},
+		{"invalid middle copy", 4, 4, "invalid event", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			first := entry
+			first.game.Periods = tc.firstPeriods
 			other := first
 			other.game.GameModel.ScheduledAt = day.In(time.FixedZone("NY", -5*60*60))
-			other.periods, other.reason = tc.periods, tc.reason
+			other.game.Periods, other.reason = tc.otherPeriods, tc.reason
 			var warnings []string
 			options := ports.PollOptions{OnSkippedGame: func(scope string, game games.GameStatEntity, reason string) {
 				warnings = append(warnings, scope+" "+game.ExternalGameId+" "+reason)

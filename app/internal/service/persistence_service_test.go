@@ -167,7 +167,7 @@ func expectNewPlayers(repo *players_repo.MockPlayersRepo, game games.GameStatEnt
 }
 
 func saveInput() games.GameStatEntity {
-	g := games.GameStatEntity{GameModel: games.GameModel{TournamentId: 3, ScheduledAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}, ExternalGameId: "4"}
+	g := games.GameStatEntity{Periods: 4, GameModel: games.GameModel{TournamentId: 3, ScheduledAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}, ExternalGameId: "4"}
 	g.AssignTeams(teams.TeamModel{Id: 1, Alias: "A", Name: "Home"}, teams.TeamModel{Id: 2, Alias: "B", Name: "Away"})
 	g.HomeTeamStat.PlayerStats = []players.PlayerStatisticEntity{{PlayerModel: players.PlayerModel{FullName: "Zed"}, PlayerExternalId: "2"}}
 	g.AwayTeamStat.PlayerStats = []players.PlayerStatisticEntity{{PlayerModel: players.PlayerModel{FullName: "Aaron"}, PlayerExternalId: "1"}}

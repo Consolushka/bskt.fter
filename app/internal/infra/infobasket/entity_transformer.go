@@ -37,10 +37,13 @@ func (e *EntityTransformer) Transform(game GameBoxScoreResponse) (games.GameStat
 	if err != nil {
 		return games.GameStatEntity{}, err
 	}
-	duration := min(max(game.MaxPeriod, 0), 5)*10 + max(game.MaxPeriod-5, 0)*5
 	return games.GameStatEntity{
-		GameModel:    games.GameModel{ScheduledAt: at, Duration: duration},
-		HomeTeamStat: home, AwayTeamStat: away, HomeTeamExternalId: sides[0].TeamID, AwayTeamExternalId: sides[1].TeamID,
+		Periods:            game.MaxPeriod,
+		GameModel:          games.GameModel{ScheduledAt: at},
+		HomeTeamStat:       home,
+		AwayTeamStat:       away,
+		HomeTeamExternalId: sides[0].TeamID,
+		AwayTeamExternalId: sides[1].TeamID,
 	}, nil
 }
 

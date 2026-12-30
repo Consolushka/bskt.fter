@@ -64,7 +64,7 @@ func (a EspnNbaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time) (
 				continue
 			}
 			if ok {
-				entries = append(entries, calendarEntry{game: game, periods: event.Competitions[0].Status.Period})
+				entries = append(entries, calendarEntry{game: game})
 			}
 		}
 	}

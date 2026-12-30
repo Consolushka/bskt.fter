@@ -7,6 +7,7 @@ import (
 	"IMP/app/pkg/statsutil"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -24,8 +25,8 @@ func NewEntityTransformer() EntityTransformer {
 // Transform проверяет принадлежность блоков сторонам и итоговый счёт до разбора игроков.
 func (e *EntityTransformer) Transform(game GameBoxScoreEntity) (games.GameStatEntity, error) {
 	g := game.Game
-	if g.Periods == nil || *g.Periods <= 0 {
-		return games.GameStatEntity{}, errors.New("invalid number of periods")
+	if err := g.checkPeriods(); err != nil {
+		return games.GameStatEntity{}, err
 	}
 	if !g.ValidTime() {
 		return games.GameStatEntity{}, errors.New("invalid start time")
@@ -42,8 +43,12 @@ func (e *EntityTransformer) Transform(game GameBoxScoreEntity) (games.GameStatEn
 	if homeErr != nil || awayErr != nil {
 		return games.GameStatEntity{HomeTeamStat: home, AwayTeamStat: away}, errors.Join(homeErr, awayErr)
 	}
-	duration := min(*g.Periods, 5)*10 + max(*g.Periods-5, 0)*5
-	return games.GameStatEntity{GameModel: games.GameModel{ScheduledAt: time.Time(g.ScheduledTime), Duration: duration}, HomeTeamStat: home, AwayTeamStat: away}, nil
+	return games.GameStatEntity{
+		Periods:      *g.Periods,
+		GameModel:    games.GameModel{ScheduledAt: time.Time(g.ScheduledTime)},
+		HomeTeamStat: home,
+		AwayTeamStat: away,
+	}, nil
 }
 
 // ValidTime отличает назначенное время от условной полуночи.
@@ -52,6 +57,28 @@ func (g GameInfoEntity) ValidTime() bool {
 }
 
 var errMissingStats = errors.New("missing player stats")
+
+var periodScore = regexp.MustCompile(`^[0-9]+\s*:\s*[0-9]+$`)
+
+func (g GameInfoEntity) checkPeriods() error {
+	if g.Periods == nil || *g.Periods <= 0 {
+		return errors.New("invalid number of periods")
+	}
+	if strings.TrimSpace(g.FullScore) == "" {
+		return nil
+	}
+	count := 0
+	for score := range strings.SplitSeq(g.FullScore, ",") {
+		if !periodScore.MatchString(strings.TrimSpace(score)) {
+			return errors.New("invalid fullScore")
+		}
+		count++
+	}
+	if count != *g.Periods {
+		return errors.New("periods disagree with fullScore")
+	}
+	return nil
+}
 
 func (g GameBoxScoreEntity) checkedSides() ([2]*TeamBoxScoreEntity, error) {
 	var sides [2]*TeamBoxScoreEntity

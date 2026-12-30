@@ -1,7 +1,9 @@
 package scheduler
 
 import (
+	"IMP/app/internal/adapters/tournament_poll_logs_repo"
 	"IMP/app/internal/adapters/tournaments_repo"
+	"IMP/app/internal/core/tournament_poll_logs"
 	"IMP/app/internal/core/tournaments"
 	"errors"
 	"testing"
@@ -37,28 +39,45 @@ func TestNextPollAt(t *testing.T) {
 	})
 }
 
-func TestReloadTournament(t *testing.T) {
-	oldEnd := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
-	newEnd := time.Date(2026, 7, 30, 0, 0, 0, 0, time.UTC)
-	loaded := tournaments.TournamentModel{Id: 4, EndAt: &oldEnd}
+// TestProcessTournamentReload проверяет, что после сбоя опрос возобновляется с прежней границы и свежим регламентом.
+func TestProcessTournamentReload(t *testing.T) {
+	three := 3
+	for _, tc := range []struct {
+		name     string
+		overtime *int
+	}{
+		{"untimed overtime", nil},
+		{"short overtime", &three},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			repo := tournaments_repo.NewMockTournamentsRepo(ctrl)
+			logs := tournament_poll_logs_repo.NewMockTournamentPollLogsRepo(ctrl)
+			end := time.Date(2026, 7, 30, 0, 0, 0, 0, time.UTC)
+			fresh := tournaments.TournamentModel{Id: 4, EndAt: &end, RegulationDuration: 40, OvertimeDuration: tc.overtime}
+			last := tournament_poll_logs.TournamentPollLogModel{IntervalEnd: end.Add(-time.Hour)}
+			gomock.InOrder(
+				repo.EXPECT().Get(fresh.Id).Return(tournaments.TournamentModel{}, errors.New("db error")),
+				repo.EXPECT().Get(fresh.Id).Return(fresh, nil),
+				logs.EXPECT().GetLatestSuccess(fresh.Id).Return(last, nil),
+			)
+			calls := 0
+			s := Scheduler{
+				tournamentsRepo: repo,
+				pollLogRepo:     logs,
+				poll: func(got tournaments.TournamentModel, from, _ time.Time, _ *time.Time, manual bool) error {
+					calls++
+					assert.False(t, manual)
+					assert.Equal(t, fresh, got)
+					assert.Equal(t, last.IntervalEnd, from)
+					return nil
+				},
+			}
 
-	t.Run("takes fresh tournament dates from repository", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		repo := tournaments_repo.NewMockTournamentsRepo(ctrl)
-		repo.EXPECT().Get(uint(4)).Return(tournaments.TournamentModel{Id: 4, EndAt: &newEnd}, nil)
-
-		assert.Equal(t, &newEnd, reloadTournament(repo, loaded).EndAt)
-	})
-
-	t.Run("keeps loaded copy when repository fails", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		repo := tournaments_repo.NewMockTournamentsRepo(ctrl)
-		repo.EXPECT().Get(uint(4)).Return(tournaments.TournamentModel{}, errors.New("db error"))
-
-		assert.Equal(t, loaded, reloadTournament(repo, loaded))
-	})
+			s.processTournament(fresh.Id)
+			require.Zero(t, calls)
+			s.processTournament(fresh.Id)
+			assert.Equal(t, 1, calls)
+		})
+	}
 }

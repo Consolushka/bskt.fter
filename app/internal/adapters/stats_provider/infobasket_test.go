@@ -57,6 +57,32 @@ func TestInfobasketSchedule(t *testing.T) {
 	}
 }
 
+// TestInfobasketSimultaneousGames проверяет номера и число периодов у матчей с одинаковым временем начала.
+func TestInfobasketSimultaneousGames(t *testing.T) {
+	rows := providerFixture[[]infobasket.GameScheduleDto](t, "infobasket/testdata/schedule.json")
+	box := providerFixture[infobasket.GameBoxScoreResponse](t, "infobasket/testdata/boxscore.json")
+	rows = append(rows, rows[0])
+	rows[1].GameID++
+	box.Online.GameID = nil
+	client := infobasket.NewMockClientInterface(gomock.NewController(t))
+	client.EXPECT().ScheduledGames(1).Return(rows, nil)
+	box.MaxPeriod = 5
+	client.EXPECT().BoxScore("1085057").Return(box, nil)
+	box.MaxPeriod = 6
+	client.EXPECT().BoxScore("1085058").Return(box, nil)
+
+	adapter := NewInfobasketStatsProviderAdapter(client, 1, "reg", ports.PollOptions{Manual: true})
+	day := time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)
+	result, err := adapter.GetGamesStatsByPeriod(day, day.Add(23*time.Hour))
+	require.NoError(t, err)
+	require.Len(t, result, 2)
+	require.Equal(t, result[0].GameModel.ScheduledAt, result[1].GameModel.ScheduledAt)
+	require.Equal(t, "1085057", result[0].ExternalGameId)
+	require.Equal(t, "1085058", result[1].ExternalGameId)
+	require.Equal(t, 5, result[0].Periods)
+	require.Equal(t, 6, result[1].Periods)
+}
+
 // TestInfobasketProtocol проверяет совпадение сторон и сопоставимость московского времени.
 func TestInfobasketProtocol(t *testing.T) {
 	for _, test := range []string{"valid", "no ID", "wrong ID", "wrong side", "missing side", "duplicate side", "bad date", "conflicting copies", "one Moscow date", "different Moscow dates", "unknown start", "fresh start", "not finished", "different local day", "midnight", "box score error", "wrong player side"} {

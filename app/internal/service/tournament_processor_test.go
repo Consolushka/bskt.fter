@@ -50,6 +50,69 @@ func TestNewTournamentProcessor(t *testing.T) {
 	assert.Equal(t, "ESPN_NBA", processor.teamIdScope)
 }
 
+// TestTournamentProcessor_GameDuration проверяет длительность при дополнении статистики и сохранении матча.
+func TestTournamentProcessor_GameDuration(t *testing.T) {
+	three, five := 3, 5
+	for _, tc := range []struct {
+		name          string
+		regulation    int
+		overtime      *int
+		periods, want int
+	}{
+		{"custom regulation and two overtimes", 32, &three, 6, 38},
+		{"legacy NBA without regulation", 0, &five, 5, 53},
+		{"untimed overtime skips only tied game", 40, nil, 4, 40},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			stats := stats_provider.NewMockStatsProvider(ctrl)
+			gamesRepo := games_repo.NewMockGamesRepo(ctrl)
+			teamsRepo := teams_repo.NewMockTeamsRepo(ctrl)
+			persistence := NewMockPersistenceServiceInterface(ctrl)
+			aggregator := ports.NewMockAggregator(ctrl)
+			tournament := tournaments.TournamentModel{
+				Id: 7, RegulationDuration: tc.regulation, OvertimeDuration: tc.overtime,
+				Provider: tournaments.TournamentProvider{ProviderName: "API_NBA"},
+			}
+			game := providerGame(0, 0)
+			game.Periods = tc.periods
+			input := []games.GameStatEntity{game}
+			if tc.overtime == nil {
+				skipped := providerGame(11, 12)
+				skipped.ExternalGameId = "6"
+				skipped.Periods = 5
+				input = []games.GameStatEntity{skipped, game}
+			}
+			stats.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return(input, nil)
+			expectTeamsFoundByName(teamsRepo, "LAL", "BOS", 1)
+			gamesRepo.EXPECT().Exists(gomock.Any()).Return(false, nil)
+			stats.EXPECT().EnrichGameStats(gomock.Any()).DoAndReturn(func(game games.GameStatEntity) (games.GameStatEntity, error) {
+				assert.Equal(t, tc.want, game.GameModel.Duration)
+				return game, nil
+			})
+			persistence.EXPECT().SaveGame(gomock.Any(), "API_NBA").Do(func(game games.GameStatEntity, _ string) {
+				assert.Equal(t, "5", game.ExternalGameId)
+				assert.Equal(t, tc.want, game.GameModel.Duration)
+			}).Return(true, nil)
+			aggregator.EXPECT().NotifyGameImported(tournament.Id).Return(nil)
+			processor := NewTournamentProcessor(stats, persistence, players_repo.NewMockPlayersRepo(ctrl), teamsRepo, gamesRepo, aggregator, tournament)
+			rec := recordWarnings(t)
+			count, err := processor.ProcessByPeriod(time.Time{}, time.Time{})
+			require.NoError(t, err)
+			assert.Equal(t, 1, count)
+			warnings := rec.entries("Game skipped")
+			if tc.overtime == nil {
+				require.Len(t, warnings, 1)
+				assert.Equal(t, "6", warnings[0]["externalGameId"])
+				assert.Equal(t, 5, warnings[0]["periods"])
+				assert.Equal(t, "untimed overtime", warnings[0]["reason"])
+			} else {
+				assert.Empty(t, warnings)
+			}
+		})
+	}
+}
+
 func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 	from := time.Date(2026, 2, 14, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 2, 14, 23, 59, 59, 0, time.UTC)
@@ -387,6 +450,7 @@ var teamsTournament = tournaments.TournamentModel{Id: 7, Provider: tournaments.T
 // providerGame — игра в том виде, в каком её отдаёт провайдер: с обрезанным сокращением гостей в названии.
 func providerGame(homeId, awayId int) games.GameStatEntity {
 	return games.GameStatEntity{
+		Periods:            4,
 		ExternalGameId:     "5",
 		GameModel:          games.GameModel{Title: "UNIT - BK \"Ta", ScheduledAt: time.Date(2026, 2, 14, 19, 0, 0, 0, time.UTC)},
 		HomeTeamExternalId: homeId,

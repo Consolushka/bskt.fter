@@ -44,17 +44,16 @@ func (e *EntityTransformer) MapLeaguePeriod(resp LeaguesResponse, season string)
 }
 
 func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameStatEntity {
-	// Assume 12 mins for quarter by default if it's NBA, or maybe just look at the quarters
-	// api-basketball doesn't explicitly tell quarter duration, but we can assume standard 4 quarters + overtimes
-	duration := 48 // 4 * 12
-	if game.Scores.Home.OverTime != nil || game.Scores.Away.OverTime != nil {
-		duration += 5 // standard overtime
+	// Провайдер даёт общий счёт за все овертаймы, поэтому отличить один от нескольких нельзя.
+	periods := 4
+	if game.Status.Short == "AOT" || game.Scores.Home.OverTime != nil || game.Scores.Away.OverTime != nil {
+		periods++
 	}
 
 	businessEntity := games.GameStatEntity{
+		Periods: periods,
 		GameModel: games.GameModel{
 			ScheduledAt: time.Time(game.Date),
-			Duration:    duration,
 		},
 		HomeTeamStat: teams.TeamStatEntity{
 			TeamModel: teams.TeamModel{

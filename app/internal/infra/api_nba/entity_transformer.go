@@ -16,19 +16,10 @@ type EntityTransformer struct {
 }
 
 func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameStatEntity {
-	duration := 0
-	for i := 0; i < game.Periods.Total; i++ {
-		if i <= 4 {
-			duration += 12
-		} else {
-			duration += 5
-		}
-	}
-
 	businessEntity := games.GameStatEntity{
+		Periods: game.Periods.Total,
 		GameModel: games.GameModel{
 			ScheduledAt: time.Time(game.Date.Start),
-			Duration:    duration,
 		},
 		HomeTeamStat: teams.TeamStatEntity{
 			TeamModel: teams.TeamModel{

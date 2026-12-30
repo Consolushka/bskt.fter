@@ -27,8 +27,9 @@ func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
 	transformer := EntityTransformer{}
 
 	inputGame := GameEntity{
-		Id:   454569,
-		Date: calendar.GameTime(time.Date(2026, 4, 12, 19, 15, 0, 0, time.UTC)),
+		Id:     454569,
+		Date:   calendar.GameTime(time.Date(2026, 4, 12, 19, 15, 0, 0, time.UTC)),
+		Status: Status{Short: "FT"},
 		Teams: Teams{
 			Home: Team{
 				Id:   687,
@@ -52,10 +53,22 @@ func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
 	result := transformer.TransformWithoutPlayers(inputGame)
 
 	assert.Equal(t, time.Date(2026, 4, 12, 19, 15, 0, 0, time.UTC), result.GameModel.ScheduledAt)
-	assert.Equal(t, 48, result.GameModel.Duration)
+	assert.Equal(t, 4, result.Periods)
+	assert.Zero(t, result.GameModel.Duration)
 	assert.Equal(t, "Maccabi Tel Aviv", result.HomeTeamStat.TeamModel.Name)
 	assert.Equal(t, 88, result.HomeTeamStat.GameTeamStatModel.Score)
 	assert.Equal(t, -11, result.HomeTeamStat.GameTeamStatModel.FinalDiff)
+
+	points := 7
+	inputGame.Scores.Away.OverTime = &points
+	overtime := transformer.TransformWithoutPlayers(inputGame)
+	assert.Equal(t, 5, overtime.Periods)
+	assert.Zero(t, overtime.GameModel.Duration)
+
+	zero := 0
+	inputGame.Scores.Away.OverTime = nil
+	inputGame.Scores.Home.OverTime = &zero
+	assert.Equal(t, 5, transformer.TransformWithoutPlayers(inputGame).Periods)
 }
 
 func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {

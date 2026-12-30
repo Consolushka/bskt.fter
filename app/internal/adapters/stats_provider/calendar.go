@@ -8,9 +8,8 @@ import (
 
 // Копии собираем до запроса протокола. Порядок первых появлений игр сохраняется.
 type calendarEntry struct {
-	periods int
-	game    games.GameStatEntity
-	reason  string
+	game   games.GameStatEntity
+	reason string
 }
 
 func uniqueGames(entries []calendarEntry, scope string, options ports.PollOptions) []games.GameStatEntity {
@@ -44,9 +43,9 @@ func uniqueGames(entries []calendarEntry, scope string, options ports.PollOption
 
 func (e *calendarEntry) checkCopy(other calendarEntry) {
 	prior, game := e.game, other.game
-	if other.periods != e.periods || other.reason != "" || !game.GameModel.ScheduledAt.Equal(prior.GameModel.ScheduledAt) ||
+	if other.reason != "" || !game.GameModel.ScheduledAt.Equal(prior.GameModel.ScheduledAt) ||
 		game.HomeTeamExternalId != prior.HomeTeamExternalId || game.AwayTeamExternalId != prior.AwayTeamExternalId ||
-		game.GameModel.Duration != prior.GameModel.Duration ||
+		game.Periods != prior.Periods ||
 		game.HomeTeamStat.GameTeamStatModel.Score != prior.HomeTeamStat.GameTeamStatModel.Score ||
 		game.AwayTeamStat.GameTeamStatModel.Score != prior.AwayTeamStat.GameTeamStatModel.Score {
 		e.reason = "conflicting calendar entries"

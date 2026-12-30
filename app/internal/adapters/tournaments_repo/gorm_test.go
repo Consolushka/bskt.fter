@@ -150,6 +150,23 @@ func (s *TournamentRepoSuite) TestListActiveSkipsCompleted() {
 	s.False(names["Completed"])
 }
 
+// TestOvertimeDuration проверяет, что после чтения сохраняется различие между минутами и игрой без таймера.
+func (s *TournamentRepoSuite) TestOvertimeDuration() {
+	league := leagues.LeagueModel{Name: "League", Alias: "league"}
+	s.Require().NoError(s.tx.Create(&league).Error)
+	three := 3
+	for name, minutes := range map[string]*int{"timed": &three, "untimed": nil} {
+		created, err := s.repo.Create(
+			tournaments.TournamentModel{LeagueId: league.Id, Name: name, OvertimeDuration: minutes},
+			tournaments.TournamentProvider{ProviderName: "INFOBASKET"},
+		)
+		s.Require().NoError(err)
+		stored, err := s.repo.Get(created.Id)
+		s.Require().NoError(err)
+		s.Equal(minutes, stored.OvertimeDuration)
+	}
+}
+
 func (s *TournamentRepoSuite) TestCreate_PersistsTournamentWithProvider() {
 	league := leagues.LeagueModel{Name: "Euroleague", Alias: "euroleague"}
 	s.Require().NoError(s.tx.Create(&league).Error)
