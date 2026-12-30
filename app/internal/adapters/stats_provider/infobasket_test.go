@@ -37,12 +37,14 @@ func TestInfobasketStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 
 		schedule := []infobasket.GameScheduleDto{
 			{GameID: 1, GameDate: "10.02.2026", GameTime: "18:00", GameTimeMsk: "18:00"}, // In period
+			{GameID: 4, GameDate: "10.02.2026", GameTime: "18:00", GameTimeMsk: "18:00"},
 			{GameID: 2, GameDate: "05.03.2026", GameTime: "19:00", GameTimeMsk: "19:00"}, // Out of period
 			{GameID: 3, GameDate: "15.02.2026", GameTime: "--:--", GameTimeMsk: "--:--"}, // Not scheduled
 		}
 
 		mockClient.EXPECT().ScheduledGames(compId).Return(schedule, nil)
-		mockClient.EXPECT().BoxScore("1").Return(infobasket.GameBoxScoreResponse{
+		box := infobasket.GameBoxScoreResponse{
+			MaxPeriod:   5,
 			GameStatus:  1, // Finished
 			GameDate:    "10.02.2026",
 			GameTimeMsk: "18.00",
@@ -64,12 +66,17 @@ func TestInfobasketStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 					},
 				},
 			},
-		}, nil)
+		}
+		mockClient.EXPECT().BoxScore("1").Return(box, nil)
+		mockClient.EXPECT().BoxScore("4").Return(box, nil)
 
 		games, err := adapter.GetGamesStatsByPeriod(from, to)
 
 		require.NoError(t, err)
-		assert.Len(t, games, 1)
+		require.Len(t, games, 2)
+		assert.Equal(t, "1", games[0].ExternalGameId)
+		assert.Equal(t, "4", games[1].ExternalGameId)
+		assert.Equal(t, 5, games[0].Periods)
 		assert.Equal(t, 2650, games[0].HomeTeamExternalId)
 		assert.Equal(t, 1390, games[0].AwayTeamExternalId)
 	})

@@ -35,7 +35,8 @@ func (s SportotekaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time
 		if calendarGame.Game.GameStatus != "Result" && calendarGame.Game.GameStatus != "ResultConfirmed" {
 			continue
 		}
-		gameBoxScore, err := s.client.BoxScore(strconv.Itoa(calendarGame.Game.Id))
+		gameID := strconv.Itoa(calendarGame.Game.Id)
+		gameBoxScore, err := s.client.BoxScore(gameID)
 		if err != nil {
 			compositelogger.Error("There was an error while fetching game box score", map[string]interface{}{
 				"gameId": calendarGame.Game.Id,
@@ -57,6 +58,7 @@ func (s SportotekaStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time
 			continue
 		}
 
+		entity.ExternalGameId = gameID
 		entity.HomeTeamStat.TeamModel.Name = calendarGame.Team1.Name
 		entity.AwayTeamStat.TeamModel.Name = calendarGame.Team2.Name
 		// Берём teamId, а не id: id у команды свой в каждом соревновании, teamId — один на все сезоны.

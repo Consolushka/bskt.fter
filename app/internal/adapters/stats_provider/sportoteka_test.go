@@ -34,20 +34,21 @@ func TestSportotekaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		adapter := NewSportotekaStatsProvider(mockClient, tag, year)
 
 		calendar := sportoteka.CalendarResponse{
-			TotalCount: 1,
+			TotalCount: 2,
 			Items: []sportoteka.CalendarGameEntity{
 				{
 					Game:  sportoteka.GameInfoEntity{Id: 1, GameStatus: "Result"},
 					Team1: sportoteka.TeamInfoEntity{Name: "Lakers", AbcName: "LAL", TeamId: 26307},
 					Team2: sportoteka.TeamInfoEntity{Name: "Celtics", AbcName: "BOS", TeamId: 27187},
 				},
+				{Game: sportoteka.GameInfoEntity{Id: 2, GameStatus: "Result"}},
 			},
 		}
 
 		mockClient.EXPECT().Calendar(tag, year, from, to).Return(calendar, nil)
-		mockClient.EXPECT().BoxScore("1").Return(sportoteka.GameBoxScoreResponse{
+		box := sportoteka.GameBoxScoreResponse{
 			Result: sportoteka.GameBoxScoreEntity{
-				Game:  sportoteka.GameInfoEntity{Id: 1, GameStatus: "Result", Periods: 4, ScheduledTime: from},
+				Game:  sportoteka.GameInfoEntity{Id: 1, GameStatus: "Result", Periods: 5, ScheduledTime: from},
 				Team1: sportoteka.TeamInfoEntity{Name: "Lakers", AbcName: "LAL"},
 				Team2: sportoteka.TeamInfoEntity{Name: "Celtics", AbcName: "BOS"},
 				Teams: []sportoteka.TeamBoxScoreEntity{
@@ -55,12 +56,18 @@ func TestSportotekaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 					{TeamNumber: 2, Total: sportoteka.TeamBoxScoreTotalsEntity{Points: 95}},
 				},
 			},
-		}, nil)
+		}
+		mockClient.EXPECT().BoxScore("1").Return(box, nil)
+		box.Result.Game.Id = 2
+		mockClient.EXPECT().BoxScore("2").Return(box, nil)
 
 		games, err := adapter.GetGamesStatsByPeriod(from, to)
 
 		require.NoError(t, err)
-		assert.Len(t, games, 1)
+		require.Len(t, games, 2)
+		assert.Equal(t, "1", games[0].ExternalGameId)
+		assert.Equal(t, "2", games[1].ExternalGameId)
+		assert.Equal(t, 5, games[0].Periods)
 		assert.Equal(t, 26307, games[0].HomeTeamExternalId)
 		assert.Equal(t, 27187, games[0].AwayTeamExternalId)
 	})

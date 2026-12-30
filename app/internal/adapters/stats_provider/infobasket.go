@@ -57,7 +57,8 @@ func (i InfobasketStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time
 			continue
 		}
 		if (gameDate.After(from) || gameDate.Equal(from)) && (gameDate.Before(to) || gameDate.Equal(to)) {
-			gameBoxScore, err := i.client.BoxScore(strconv.Itoa(game.GameID))
+			gameID := strconv.Itoa(game.GameID)
+			gameBoxScore, err := i.client.BoxScore(gameID)
 			if err != nil {
 				compositelogger.Error("There was an error while fetching game box score", map[string]interface{}{
 					"gameId": game.GameID,
@@ -79,6 +80,7 @@ func (i InfobasketStatsProviderAdapter) GetGamesStatsByPeriod(from, to time.Time
 				continue
 			}
 
+			transform.ExternalGameId = gameID
 			gamesEntities = append(gamesEntities, transform)
 		}
 	}
