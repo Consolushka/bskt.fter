@@ -17,6 +17,7 @@ import (
 	"IMP/app/internal/ports"
 	"IMP/app/internal/service"
 	"IMP/app/internal/service/providers"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +48,7 @@ func TestPlayerImportPostgres(t *testing.T) {
 	for _, key := range []string{"PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGSERVICE", "PGOPTIONS", "PGUSER", "PGPASSWORD"} {
 		t.Setenv(key, "")
 	}
+	t.Run("default overtime in CLI", testDefaultOvertimeCLI)
 	t.Run("overtime duration", testOvertimeDuration)
 	t.Run("concurrent imports", testConcurrentImports)
 	t.Run("rollback and retry", testImportRollback)
@@ -97,7 +100,7 @@ type postgresImport struct {
 	warnings   gameWarnings
 }
 
-func newPostgresImport(t *testing.T, notifications int) *postgresImport {
+func newPostgresSchema(t *testing.T) (*gorm.DB, *url.URL) {
 	t.Helper()
 	u, err := url.Parse(os.Getenv("ARGUS_TEST_POSTGRES_DSN"))
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") ||
@@ -131,7 +134,12 @@ func newPostgresImport(t *testing.T, notifications int) *postgresImport {
 	cmd := exec.CommandContext(ctx, "goose", "-env=none", "-dir", "../../database/migrations", "up")
 	cmd.Env = []string{"GOOSE_DRIVER=postgres", "GOOSE_DBSTRING=" + u.String(), "GOOSE_TABLE=goose_db_version"}
 	require.NoError(t, cmd.Run(), "goose up failed")
+	return db, u
+}
 
+func newPostgresImport(t *testing.T, notifications int) *postgresImport {
+	t.Helper()
+	db, _ := newPostgresSchema(t)
 	f := &postgresImport{db: db, repo: players_repo.NewGormRepo(db), ctrl: gomock.NewController(t)}
 	require.NoError(t, db.Preload("Provider").First(&f.tournament, "name = ?", "Euroleague 2025-2026").Error)
 	f.webhook = ports.NewMockAggregator(f.ctrl)
@@ -229,6 +237,34 @@ func (f *postgresImport) race(t *testing.T, lock string, first, second func() er
 }
 
 const holdStats = "LOCK TABLE game_team_player_stats IN SHARE MODE"
+
+func testDefaultOvertimeCLI(t *testing.T) {
+	db, u := newPostgresSchema(t)
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "create-tournament")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../cmd/create-tournament")
+	output, err := build.CombinedOutput()
+	require.NoError(t, err, "%s", output)
+
+	// Передаём только настройки тестовой схемы. Временный каталог исключает загрузку настроек проекта.
+	cmd := exec.CommandContext(t.Context(), binary, "-name", "CLI default", "-league-name", "CLI",
+		"-league-alias", "cli", "-provider", providers.EspnNba, "-start", "2026-01-01", "-end", "2026-01-31")
+	cmd.Dir = dir
+	var user string
+	require.NoError(t, db.Raw("SELECT current_user").Scan(&user).Error)
+	password, _ := u.User.Password()
+	cmd.Env = []string{
+		"DB_HOST=" + u.Hostname(), "DB_PORT=" + cmp.Or(u.Port(), "5432"), "DB_NAME=" + u.Path[1:],
+		"DB_USER=" + user, "DB_PASSWORD=" + cmp.Or(password, "unused"),
+		"PGOPTIONS=-c search_path=" + u.Query().Get("search_path"), "API_SPORT_API_KEY=unused",
+	}
+	require.NoError(t, cmd.Run(), "create-tournament failed")
+
+	var tournament tournaments.TournamentModel
+	require.NoError(t, db.First(&tournament, "name = ?", "CLI default").Error)
+	require.NotNil(t, tournament.OvertimeDuration)
+	require.Equal(t, 5, *tournament.OvertimeDuration)
+}
 
 func testOvertimeDuration(t *testing.T) {
 	f := newPostgresImport(t, 1)

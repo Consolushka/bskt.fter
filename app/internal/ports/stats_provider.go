@@ -8,7 +8,7 @@ import (
 
 type StatsProvider interface {
 	// GetGamesStatsByPeriod возвращает завершённые игры с числом периодов.
-	// Перед запросом протокола процессор рассчитает длительность по регламенту турнира.
+	// Процессор рассчитывает длительность по регламенту турнира перед вызовом EnrichGameStats.
 	GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error)
 	// EnrichGameStats дополняет статистику, сохраняя команды, название и длительность матча.
 	EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error)
