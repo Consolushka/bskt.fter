@@ -37,10 +37,12 @@ func (c *Client) ScheduledGames(compId int) ([]GameScheduleDto, error) {
 	return http.Get[[]GameScheduleDto](c.Endpoints.ScheduledGames(compId).URL, nil)
 }
 
+// NewLimiter создаёт ограничитель, общий для всех поддоменов Infobasket.
+func NewLimiter(perMinute int) *rate.Limiter {
+	return rate.NewLimiter(rate.Every(time.Minute/time.Duration(perMinute)), 1)
+}
+
 // NewInfobasketClient принимает проверенный поддомен в нижнем регистре, общий с кешем расписания.
-func NewInfobasketClient(leadHost string, rateLimit int) *Client {
-	return &Client{
-		Endpoints: endpoints(leadHost),
-		limiter:   rate.NewLimiter(rate.Every(time.Minute/time.Duration(rateLimit)), 1),
-	}
+func NewInfobasketClient(leadHost string, limiter *rate.Limiter) *Client {
+	return &Client{Endpoints: endpoints(leadHost), limiter: limiter}
 }

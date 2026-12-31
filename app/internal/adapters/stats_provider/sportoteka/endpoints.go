@@ -2,6 +2,7 @@ package sportoteka
 
 import (
 	"IMP/app/internal/core/externalid"
+	"IMP/app/internal/ports"
 	"IMP/app/pkg/http"
 	"fmt"
 	"net/url"
@@ -31,3 +32,17 @@ func (e Endpoints) GameStatsEndpoint(externalID string) (http.Endpoint, bool) {
 	}
 	return http.Endpoint{URL: e.baseUrl + "/api/abc/games/game?id=" + externalID + "&lang=en"}, true
 }
+
+// Scope возвращает имя базы номеров, общей для всех турниров Sportoteka.
+func (e Endpoints) Scope() string { return Name }
+
+// CheckID проверяет запись номера игры или игрока.
+func (e Endpoints) CheckID(id string) (bool, error) {
+	present, err := externalid.CheckNumeric(id)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", Name, err)
+	}
+	return present, nil
+}
+
+var _ ports.StatsSource = Endpoints{}

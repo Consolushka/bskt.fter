@@ -29,6 +29,12 @@ func Validate(scope, id string) (present bool, err error) {
 			return false, errors.New("unknown scope for external ID")
 		}
 	}
+	return CheckNumeric(id)
+}
+
+// CheckNumeric проверяет номер источников, у которых он записан числом.
+// Пустая строка и ноль означают, что номера нет, это не ошибка.
+func CheckNumeric(id string) (present bool, err error) {
 	if id == "" || id == "0" {
 		return false, nil
 	}

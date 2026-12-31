@@ -17,13 +17,25 @@ type Adapter struct {
 	tag         string
 	year        int
 	client      ClientInterface
+	source      Endpoints
 	transformer EntityTransformer
 	options     ports.PollOptions
 }
 
 // NewAdapter связывает клиента с соревнованием и сезоном.
-func NewAdapter(client ClientInterface, tag string, year int, options ports.PollOptions) Adapter {
-	return Adapter{tag: tag, year: year, client: client, transformer: NewEntityTransformer(), options: options}
+func NewAdapter(client ClientInterface, source Endpoints, transformer EntityTransformer, tag string, year int, options ports.PollOptions) Adapter {
+	return Adapter{tag: tag, year: year, client: client, source: source, transformer: transformer, options: options}
+}
+
+// Source возвращает правила номеров и адреса источника.
+func (s Adapter) Source() ports.StatsSource { return s.source }
+
+// RegulationMinutes возвращает длину матча без овертайма, если в турнире она не указана.
+func (s Adapter) RegulationMinutes() int { return 40 }
+
+// NeedsBio всегда отвечает «нет»: все данные игрока уже есть в протоколе.
+func (s Adapter) NeedsBio(_ players.PlayerModel) bool {
+	return false
 }
 
 // GetPlayerBio не делает запроса, данные игрока уже есть в протоколе.

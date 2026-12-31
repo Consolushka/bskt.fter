@@ -20,6 +20,10 @@ import (
 // fakeStatsProvider реализует только ports.StatsProvider — даты сообщать не умеет.
 type fakeStatsProvider struct{}
 
+func (fakeStatsProvider) Source() ports.StatsSource         { return nil }
+func (fakeStatsProvider) RegulationMinutes() int            { return 0 }
+func (fakeStatsProvider) NeedsBio(players.PlayerModel) bool { return false }
+
 func (fakeStatsProvider) GetGamesStatsByPeriod(_, _ time.Time) ([]games.GameStatEntity, error) {
 	return nil, nil
 }

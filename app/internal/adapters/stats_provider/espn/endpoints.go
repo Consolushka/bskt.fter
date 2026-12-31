@@ -2,7 +2,9 @@ package espn
 
 import (
 	"IMP/app/internal/core/externalid"
+	"IMP/app/internal/ports"
 	"IMP/app/pkg/http"
+	"fmt"
 	"net/url"
 )
 
@@ -37,6 +39,20 @@ func (e Endpoints) GameStatsEndpoint(externalID string) (http.Endpoint, bool) {
 	}
 	return http.Endpoint{URL: e.siteBaseUrl + "/summary?event=" + externalID}, true
 }
+
+// Scope возвращает имя базы номеров, общей для всех турниров ESPN.
+func (e Endpoints) Scope() string { return Name }
+
+// CheckID проверяет запись номера игры или игрока.
+func (e Endpoints) CheckID(id string) (bool, error) {
+	present, err := externalid.ESPN(id)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", Name, err)
+	}
+	return present, nil
+}
+
+var _ ports.StatsSource = Endpoints{}
 
 const (
 	siteBaseUrl = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"

@@ -20,7 +20,7 @@ func testAdapter(t *testing.T) (Adapter, *MockClientInterface) {
 
 	ctrl := gomock.NewController(t)
 	client := NewMockClientInterface(ctrl)
-	adapter, err := NewAdapter(client, ports.PollOptions{})
+	adapter, err := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
 	require.NoError(t, err)
 
 	return adapter, client

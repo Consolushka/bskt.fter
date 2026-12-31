@@ -8,6 +8,7 @@ import (
 	"IMP/app/internal/ports"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	// Дни ESPN считаются по нью-йоркскому времени. Описание этого часового пояса встраиваем
@@ -19,22 +20,34 @@ import (
 type Adapter struct {
 	options           ports.PollOptions
 	client            ClientInterface
+	source            Endpoints
 	entityTransformer EntityTransformer
 	location          *time.Location // America/New_York
 }
 
 // NewAdapter задаёт часовой пояс календаря ESPN.
-func NewAdapter(client ClientInterface, options ports.PollOptions) (Adapter, error) {
+func NewAdapter(client ClientInterface, source Endpoints, transformer EntityTransformer, options ports.PollOptions) (Adapter, error) {
 	location, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		return Adapter{}, fmt.Errorf("load America/New_York location: %w", err)
 	}
 
 	return Adapter{
-		options: options, client: client,
-		entityTransformer: NewEntityTransformer(),
+		options: options, client: client, source: source,
+		entityTransformer: transformer,
 		location:          location,
 	}, nil
+}
+
+// Source возвращает правила номеров и адреса источника.
+func (a Adapter) Source() ports.StatsSource { return a.source }
+
+// RegulationMinutes возвращает длину матча без овертайма, если в турнире она не указана.
+func (a Adapter) RegulationMinutes() int { return 48 }
+
+// NeedsBio просит карточку, если в протоколе нет имени или даты рождения.
+func (a Adapter) NeedsBio(player players.PlayerModel) bool {
+	return strings.TrimSpace(player.FullName) == "" || !players.IsKnownBirthDate(player.BirthDate)
 }
 
 // GetGamesStatsByPeriod сверяет копии завершённых игр за дни по времени Нью-Йорка.

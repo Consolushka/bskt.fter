@@ -2,6 +2,7 @@ package infobasket
 
 import (
 	"IMP/app/internal/core/externalid"
+	"IMP/app/internal/ports"
 	"IMP/app/pkg/http"
 	"errors"
 	"fmt"
@@ -9,7 +10,8 @@ import (
 
 // Endpoints хранит адреса Infobasket без настроек доступа и сетевого клиента.
 type Endpoints struct {
-	baseUrl string
+	baseUrl  string
+	leadHost string
 }
 
 // NewEndpoints проверяет поддомен Infobasket и приводит его к нижнему регистру.
@@ -34,11 +36,25 @@ func (e Endpoints) GameStatsEndpoint(externalID string) (http.Endpoint, bool) {
 	return http.Endpoint{URL: e.baseUrl + fmt.Sprintf(boxScoreEndpointPattern, externalID)}, true
 }
 
+// Scope разделяет базы номеров у разных поддоменов.
+func (e Endpoints) Scope() string { return Name + ":" + e.leadHost }
+
+// CheckID проверяет запись номера игры или игрока.
+func (e Endpoints) CheckID(id string) (bool, error) {
+	present, err := externalid.CheckNumeric(id)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", Name, err)
+	}
+	return present, nil
+}
+
+var _ ports.StatsSource = Endpoints{}
+
 const (
 	boxScoreEndpointPattern = "/Widget/GetOnline/%v?format=json&lang=ru"
 	scheduleEndpointPattern = "/Comp/GetCalendar/?comps=%v&format=json"
 )
 
 func endpoints(leadHost string) Endpoints {
-	return Endpoints{baseUrl: "https://" + leadHost + ".infobasket.su"}
+	return Endpoints{baseUrl: "https://" + leadHost + ".infobasket.su", leadHost: leadHost}
 }

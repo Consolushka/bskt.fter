@@ -24,19 +24,30 @@ import (
 // Adapter читает расписание и проверяет актуальные протоколы соревнования.
 type Adapter struct {
 	client      ClientInterface
+	source      Endpoints
 	transformer EntityTransformer
 	compId      int
-	leadHost    string
 	options     ports.PollOptions
 }
 
-// NewAdapter принимает проверенный поддомен в нижнем регистре.
-func NewAdapter(client ClientInterface, compId int, leadHost string, options ports.PollOptions) Adapter {
-	return Adapter{client: client, transformer: NewEntityTransformer(), compId: compId, leadHost: leadHost, options: options}
+// NewAdapter связывает клиента с соревнованием. Поддомен для scope и кеша расписания берётся из source.
+func NewAdapter(client ClientInterface, source Endpoints, transformer EntityTransformer, compId int, options ports.PollOptions) Adapter {
+	return Adapter{client: client, source: source, transformer: transformer, compId: compId, options: options}
+}
+
+// Source возвращает правила номеров и адреса источника.
+func (i Adapter) Source() ports.StatsSource { return i.source }
+
+// RegulationMinutes возвращает длину матча без овертайма, если в турнире она не указана.
+func (i Adapter) RegulationMinutes() int { return 40 }
+
+// NeedsBio всегда отвечает «нет»: все данные игрока уже есть в протоколе.
+func (i Adapter) NeedsBio(_ players.PlayerModel) bool {
+	return false
 }
 
 // TeamIdScope разделяет базы номеров у разных поддоменов.
-func (i Adapter) TeamIdScope() string { return "INFOBASKET:" + i.leadHost }
+func (i Adapter) TeamIdScope() string { return i.source.Scope() }
 
 // GetPlayerBio не делает запроса, данные игрока уже есть в протоколе.
 func (i Adapter) GetPlayerBio(string) (players.PlayerBioEntity, error) {
@@ -111,7 +122,7 @@ func (i Adapter) loadSchedule(fresh func() ([]GameScheduleDto, error)) ([]GameSc
 	if i.options.Manual {
 		schedule, err = fresh()
 	} else {
-		resource := NewInfobasketCachedResource(func(int) ([]GameScheduleDto, error) { return fresh() }, i.compId, i.leadHost)
+		resource := NewInfobasketCachedResource(func(int) ([]GameScheduleDto, error) { return fresh() }, i.compId, i.source.leadHost)
 		schedule, err = remote_cache_loader.LoadLocalFile[[]GameScheduleDto](resource)
 	}
 	if err != nil {

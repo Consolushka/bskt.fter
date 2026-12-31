@@ -59,14 +59,16 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 
 		return api_basketball.NewAdapter(
 			api_basketball.NewClient(api_basketball.BaseURL, cfg.ApiSportApiKey, cfg.ApiBasketballRateLimit),
+			api_basketball.NewEndpoints(), api_basketball.NewEntityTransformer(),
 			leagueId, options,
 		), nil
 	case ApiNba:
 		return api_nba.NewAdapter(
-			api_nba.NewClient(api_nba.BaseURL, cfg.ApiSportApiKey, cfg.ApiNbaRateLimit), options,
+			api_nba.NewClient(api_nba.BaseURL, cfg.ApiSportApiKey, cfg.ApiNbaRateLimit),
+			api_nba.NewEndpoints(), api_nba.NewEntityTransformer(), options,
 		), nil
 	case EspnNba:
-		adapter, err := espn.NewAdapter(espn.NewClient(cfg.EspnRateLimit), options)
+		adapter, err := espn.NewAdapter(espn.NewClient(cfg.EspnRateLimit), espn.NewEndpoints(), espn.NewEntityTransformer(), options)
 		if err != nil {
 			return nil, fmt.Errorf("espn adapter: %w", err)
 		}
@@ -86,14 +88,15 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 		}
 		host, _ := (*params)["leadHost"].(string)
 		leadHost, ok := externalid.InfobasketHost(host)
-		if !ok {
+		source, err := infobasket.NewEndpoints(leadHost)
+		if !ok || err != nil {
 			return nil, errors.New("leadHost must be set")
 		}
 
 		return infobasket.NewAdapter(
-			infobasket.NewInfobasketClient(leadHost, cfg.InfobasketRateLimit),
-			intExternalId,
-			leadHost, options,
+			infobasket.NewInfobasketClient(leadHost, infobasket.NewLimiter(cfg.InfobasketRateLimit)),
+			source, infobasket.NewEntityTransformer(),
+			intExternalId, options,
 		), nil
 	case Sportoteka:
 		if externalId == nil {
@@ -110,6 +113,7 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 
 		return sportoteka.NewAdapter(
 			sportoteka.NewClient(cfg.SportotekaRateLimit),
+			sportoteka.NewEndpoints(), sportoteka.NewEntityTransformer(),
 			*externalId,
 			int(year.(float64)), options,
 		), nil

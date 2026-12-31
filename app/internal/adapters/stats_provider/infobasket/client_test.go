@@ -17,7 +17,7 @@ func TestStatisticsURL(t *testing.T) {
 	}))
 	defer server.Close()
 	for _, host := range []string{"reg", "org"} {
-		client := NewInfobasketClient(host, 60)
+		client := NewInfobasketClient(host, NewLimiter(60))
 		client.baseUrl = server.URL
 		_, err := client.BoxScore("123")
 		require.NoError(t, err)

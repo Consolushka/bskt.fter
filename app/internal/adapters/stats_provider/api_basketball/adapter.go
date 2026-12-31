@@ -17,6 +17,7 @@ import (
 // Adapter получает календарь, протоколы и карточки игроков.
 type Adapter struct {
 	client   ClientInterface
+	source   Endpoints
 	options  ports.PollOptions
 	leagueId int
 
@@ -118,11 +119,22 @@ func (a Adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntit
 }
 
 // NewAdapter создаёт адаптер источника статистики.
-func NewAdapter(client ClientInterface, leagueId int, options ports.PollOptions) Adapter {
+func NewAdapter(client ClientInterface, source Endpoints, transformer EntityTransformer, leagueId int, options ports.PollOptions) Adapter {
 	return Adapter{options: options, leagueId: leagueId,
-		client:            client,
-		entityTransformer: NewEntityTransformer(),
+		client: client, source: source,
+		entityTransformer: transformer,
 	}
+}
+
+// Source возвращает правила номеров и адреса источника.
+func (a Adapter) Source() ports.StatsSource { return a.source }
+
+// RegulationMinutes возвращает длину матча без овертайма, если в турнире она не указана.
+func (a Adapter) RegulationMinutes() int { return 40 }
+
+// NeedsBio проверяет только имя: дату рождения источник не сообщает.
+func (a Adapter) NeedsBio(player players.PlayerModel) bool {
+	return strings.TrimSpace(player.FullName) == ""
 }
 
 var _ ports.TournamentPeriodProvider = (*Adapter)(nil)

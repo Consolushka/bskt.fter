@@ -61,3 +61,20 @@ func TestValidate_UnknownScope(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckNumeric проверяет, что отсутствующий номер не считается ошибкой, а неверный считается.
+func TestCheckNumeric(t *testing.T) {
+	present, err := CheckNumeric("123")
+	require.NoError(t, err)
+	assert.True(t, present)
+	for _, id := range []string{"", "0"} {
+		present, err = CheckNumeric(id)
+		require.NoError(t, err)
+		assert.False(t, present, id)
+	}
+	for _, id := range []string{"00123", "-1", "abc"} {
+		present, err = CheckNumeric(id)
+		require.Error(t, err, id)
+		assert.False(t, present, id)
+	}
+}

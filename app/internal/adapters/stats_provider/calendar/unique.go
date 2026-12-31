@@ -4,7 +4,11 @@ import (
 	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/ports"
+	"time"
 )
+
+// SearchMargin сдвигает начало поиска назад: игра, начавшаяся до периода, могла завершиться уже внутри него.
+const SearchMargin = 24 * time.Hour
 
 // Entry хранит игру из календаря и причину, по которой её нельзя импортировать.
 type Entry struct {

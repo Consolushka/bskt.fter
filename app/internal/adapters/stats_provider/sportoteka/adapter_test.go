@@ -27,7 +27,7 @@ func TestSportotekaCalendar(t *testing.T) {
 		}
 		day := time.Date(2026, 6, 4, 0, 0, 0, 0, time.UTC)
 		client.EXPECT().Calendar("tag", 2026, day, day).Return(response, nil)
-		adapter := NewAdapter(client, "tag", 2026, ports.PollOptions{})
+		adapter := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), "tag", 2026, ports.PollOptions{})
 		result, err := adapter.GetGamesStatsByPeriod(day, day)
 		require.Empty(t, result)
 		require.Equal(t, tc.valid, err == nil)
@@ -96,7 +96,7 @@ func TestSportotekaProtocol(t *testing.T) {
 				client.EXPECT().Calendar("tag", 2026, day, day).Return(response, nil)
 				client.EXPECT().BoxScore("1071200").Return(box, requestErr).Times(requests)
 				var reasons []string
-				adapter := NewAdapter(client, "tag", 2026, ports.PollOptions{OnSkippedGame: func(scope string, g games.GameStatEntity, reason string) {
+				adapter := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), "tag", 2026, ports.PollOptions{OnSkippedGame: func(scope string, g games.GameStatEntity, reason string) {
 					require.Equal(t, "SPORTOTEKA", scope)
 					require.NotContains(t, reason, "secret")
 					if test == "missing stats" {
@@ -159,7 +159,7 @@ func TestSportotekaFullScore(t *testing.T) {
 	client.EXPECT().BoxScore("1071202").Return(box, nil)
 
 	var rejected []string
-	adapter := NewAdapter(client, "tag", 2026, ports.PollOptions{
+	adapter := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), "tag", 2026, ports.PollOptions{
 		OnSkippedGame: func(scope string, game games.GameStatEntity, reason string) {
 			rejected = append(rejected, scope+" "+game.ExternalGameId+" "+reason)
 		},
@@ -185,7 +185,7 @@ func TestSportotekaUniqueGames(t *testing.T) {
 	next.Game.Id++
 	conflict.Team1.TeamId++
 	var reasons []string
-	adapter := NewAdapter(nil, "tag", 2026, ports.PollOptions{OnSkippedGame: func(_ string, _ games.GameStatEntity, reason string) {
+	adapter := NewAdapter(nil, NewEndpoints(), NewEntityTransformer(), "tag", 2026, ports.PollOptions{OnSkippedGame: func(_ string, _ games.GameStatEntity, reason string) {
 		reasons = append(reasons, reason)
 	}})
 	for _, copies := range [][]CalendarGameEntity{{partial, next, entry}, {entry, next, partial}} {

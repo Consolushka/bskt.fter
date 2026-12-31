@@ -217,8 +217,8 @@ func TestGameStatsSource(t *testing.T) {
 		{ApiNba, "123", "https://v2.nba.api-sports.io/players/statistics?game=123", "x-rapidapi-key", api_nba.NewClient(api_nba.BaseURL, "test-secret", 60)},
 		{ApiBasketball, "123", "https://v1.basketball.api-sports.io/games/statistics/players?id=123", "x-apisports-key", api_basketball.NewClient(api_basketball.BaseURL, "test-secret", 60)},
 		{Sportoteka, "123", "https://basket.sportoteka.org/api/abc/games/game?id=123&lang=en", "", sportoteka.NewClient(60)},
-		{"INFOBASKET:ReG", "123", "https://reg.infobasket.su/Widget/GetOnline/123?format=json&lang=ru", "", infobasket.NewInfobasketClient("reg", 60)},
-		{"INFOBASKET:org", "123", "https://org.infobasket.su/Widget/GetOnline/123?format=json&lang=ru", "", infobasket.NewInfobasketClient("org", 60)},
+		{"INFOBASKET:ReG", "123", "https://reg.infobasket.su/Widget/GetOnline/123?format=json&lang=ru", "", infobasket.NewInfobasketClient("reg", infobasket.NewLimiter(60))},
+		{"INFOBASKET:org", "123", "https://org.infobasket.su/Widget/GetOnline/123?format=json&lang=ru", "", infobasket.NewInfobasketClient("org", infobasket.NewLimiter(60))},
 	} {
 		t.Run(tc.scope, func(t *testing.T) {
 			source, err := NewGameStatsSource(tc.scope)
