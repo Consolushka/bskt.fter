@@ -1,7 +1,7 @@
 package espn
 
 import (
-	"IMP/app/internal/adapters/stats_provider/calendar"
+	"IMP/app/internal/infra/calendar"
 	"IMP/app/internal/ports"
 
 	"IMP/app/internal/core/games"

@@ -1,7 +1,7 @@
 package api_basketball
 
 import (
-	"IMP/app/internal/adapters/stats_provider/calendar"
+	"IMP/app/internal/infra/calendar"
 
 	"IMP/app/internal/core/games"
 	"encoding/json"

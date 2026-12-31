@@ -1,7 +1,7 @@
 package sportoteka
 
 import (
-	"IMP/app/internal/adapters/stats_provider/calendar"
+	"IMP/app/internal/infra/calendar"
 	"time"
 )
 

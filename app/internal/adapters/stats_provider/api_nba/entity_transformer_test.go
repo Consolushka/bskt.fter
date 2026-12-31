@@ -1,10 +1,10 @@
 package api_nba
 
 import (
-	"IMP/app/internal/adapters/stats_provider/calendar"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/tournaments"
+	"IMP/app/internal/infra/calendar"
 	"testing"
 	"time"
 

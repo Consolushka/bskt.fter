@@ -1,8 +1,8 @@
 package infobasket
 
 import (
-	"IMP/app/internal/adapters/stats_provider/calendar"
 	"IMP/app/internal/core/tournaments"
+	"IMP/app/internal/infra/calendar"
 	"IMP/app/internal/ports"
 	"encoding/json"
 	"errors"

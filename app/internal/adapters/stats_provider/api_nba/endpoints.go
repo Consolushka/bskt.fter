@@ -1,8 +1,8 @@
 package api_nba
 
 import (
-	"IMP/app/internal/adapters/stats_provider/apisports"
 	"IMP/app/internal/core/externalid"
+	"IMP/app/internal/infra/apisports"
 	"IMP/app/internal/ports"
 	"IMP/app/pkg/http"
 	"fmt"

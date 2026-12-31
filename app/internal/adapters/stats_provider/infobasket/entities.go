@@ -1,6 +1,6 @@
 package infobasket
 
-import "IMP/app/internal/adapters/stats_provider/calendar"
+import "IMP/app/internal/infra/calendar"
 
 type GameScheduleDto struct {
 	GameID                 calendar.GameID `json:"GameID"`

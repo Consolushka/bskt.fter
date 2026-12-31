@@ -1,10 +1,10 @@
 package sportoteka
 
 import (
-	"IMP/app/internal/adapters/stats_provider/calendar"
 	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
+	"IMP/app/internal/infra/calendar"
 	"IMP/app/internal/ports"
 	"errors"
 	"fmt"

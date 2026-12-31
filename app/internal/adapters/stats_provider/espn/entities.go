@@ -1,6 +1,6 @@
 package espn
 
-import "IMP/app/internal/adapters/stats_provider/calendar"
+import "IMP/app/internal/infra/calendar"
 
 type EventEntity struct {
 	Id           calendar.EventID    `json:"id"`

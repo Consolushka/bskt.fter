@@ -1,8 +1,8 @@
 package sportoteka
 
 import (
-	"IMP/app/internal/adapters/stats_provider/calendar"
 	"IMP/app/internal/core/tournaments"
+	"IMP/app/internal/infra/calendar"
 	"encoding/json"
 	"os"
 	"testing"

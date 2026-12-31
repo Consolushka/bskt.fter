@@ -1,10 +1,10 @@
 package infobasket
 
 import (
-	"IMP/app/internal/adapters/stats_provider/calendar"
 	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
+	"IMP/app/internal/infra/calendar"
 	"IMP/app/internal/ports"
 	"IMP/app/internal/service/remote_cache_loader"
 	"cmp"
