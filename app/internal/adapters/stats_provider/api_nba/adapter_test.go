@@ -305,7 +305,11 @@ func TestNBAResults(t *testing.T) {
 		})
 	}
 	var skipped []time.Time
-	adapter := NewAdapter(NewMockClientInterface(gomock.NewController(t)), NewEndpoints(), NewEntityTransformer(), ports.PollOptions{OnSkippedDate: func(d time.Time) { skipped = append(skipped, d) }})
+	adapter := NewAdapter(NewMockClientInterface(gomock.NewController(t)), NewEndpoints(), NewEntityTransformer(), ports.PollOptions{OnSkippedDate: func(source ports.StatsSource, d time.Time, reason string) {
+		require.Equal(t, "API_NBA", source.Scope())
+		require.Equal(t, "48-hour limit", reason)
+		skipped = append(skipped, d)
+	}})
 	adapter.now = func() time.Time { return day.Add(48*time.Hour + time.Second) }
 	_, err := adapter.GetGamesStatsByPeriod(day, day.Add(time.Hour))
 	require.NoError(t, err)

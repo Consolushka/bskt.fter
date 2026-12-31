@@ -4,6 +4,7 @@ import (
 	"IMP/app/internal/adapters/game_transaction"
 	"IMP/app/internal/adapters/games_repo"
 	"IMP/app/internal/adapters/players_repo"
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/adapters/teams_repo"
 	"IMP/app/internal/adapters/tournament_poll_logs_repo"
 	"IMP/app/internal/adapters/tournaments_repo"
@@ -52,7 +53,7 @@ func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 		gamesRepo,
 		pollLogRepo,
 		aggregator.NewApiClient(cfg.Aggregator.Host, cfg.Aggregator.Token),
-		cfg.Providers,
+		stats_provider.NewRegistry(cfg.Providers),
 	)
 
 	return &Scheduler{

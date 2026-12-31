@@ -24,7 +24,7 @@ func TestInfobasketSchedule(t *testing.T) {
 	client := NewMockClientInterface(gomock.NewController(t))
 	for i, host := range []string{"reg", "org", "reg", "reg", "reg"} {
 		adapter := NewAdapter(client, endpoints(host), NewEntityTransformer(), 143843, ports.PollOptions{Manual: i == 3})
-		require.Equal(t, "INFOBASKET:"+host, adapter.TeamIdScope())
+		require.Equal(t, "INFOBASKET:"+host, adapter.Source().Scope())
 		if i == 4 {
 			old := time.Now().Add(-24 * time.Hour)
 			require.NoError(t, os.Chtimes("tmp/cache/infobasket_schedule_games_reg_143843.json", old, old))
@@ -103,7 +103,7 @@ func TestInfobasketProtocol(t *testing.T) {
 				client.EXPECT().ScheduledGames(1).Return(rows, nil)
 				client.EXPECT().BoxScore("1085057").Return(box, requestErr).Times(requests)
 				var reasons []string
-				adapter := NewAdapter(client, endpoints("reg"), NewEntityTransformer(), 1, ports.PollOptions{Manual: true, OnSkippedGame: func(_ string, _ games.GameStatEntity, reason string) {
+				adapter := NewAdapter(client, endpoints("reg"), NewEntityTransformer(), 1, ports.PollOptions{Manual: true, OnSkippedGame: func(_ ports.StatsSource, _ games.GameStatEntity, reason string) {
 					require.NotContains(t, reason, "secret")
 					reasons = append(reasons, reason)
 				}})
@@ -145,7 +145,7 @@ func TestInfobasketMidnight(t *testing.T) {
 			client.EXPECT().ScheduledGames(1).Return(rows, nil)
 			client.EXPECT().BoxScore("1085057").Return(box, nil)
 			var reasons []string
-			adapter := NewAdapter(client, endpoints("reg"), NewEntityTransformer(), 1, ports.PollOptions{Manual: true, OnSkippedGame: func(_ string, _ games.GameStatEntity, reason string) {
+			adapter := NewAdapter(client, endpoints("reg"), NewEntityTransformer(), 1, ports.PollOptions{Manual: true, OnSkippedGame: func(_ ports.StatsSource, _ games.GameStatEntity, reason string) {
 				reasons = append(reasons, reason)
 			}})
 			result, err := adapter.GetGamesStatsByPeriod(day, day.Add(23*time.Hour))
@@ -178,7 +178,7 @@ func TestInfobasketReschedule(t *testing.T) {
 	client.EXPECT().ScheduledGames(1).Return(rows, nil)
 	day := time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)
 	var reasons []string
-	adapter := NewAdapter(client, endpoints("reg"), NewEntityTransformer(), 1, ports.PollOptions{OnSkippedGame: func(_ string, game games.GameStatEntity, reason string) {
+	adapter := NewAdapter(client, endpoints("reg"), NewEntityTransformer(), 1, ports.PollOptions{OnSkippedGame: func(_ ports.StatsSource, game games.GameStatEntity, reason string) {
 		if len(reasons) < 2 {
 			require.Equal(t, day.AddDate(0, 0, 1), game.RetryDateUTC)
 		} else {

@@ -5,6 +5,7 @@ import (
 	"IMP/app/internal/adapters/game_transaction"
 	"IMP/app/internal/adapters/games_repo"
 	"IMP/app/internal/adapters/players_repo"
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/adapters/teams_repo"
 	"IMP/app/internal/adapters/tournament_poll_logs_repo"
 	"IMP/app/internal/adapters/tournaments_repo"
@@ -45,7 +46,7 @@ func main() {
 		games_repo.NewGormRepo(db),
 		tournament_poll_logs_repo.NewGormRepo(db),
 		aggregator.NewApiClient(cfg.Aggregator.Host, cfg.Aggregator.Token),
-		cfg.Providers,
+		stats_provider.NewRegistry(cfg.Providers),
 	)
 
 	http.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {

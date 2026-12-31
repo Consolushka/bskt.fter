@@ -1,13 +1,11 @@
 package service
 
 import (
-	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
 	"IMP/app/internal/core/tournaments"
 	"IMP/app/internal/ports"
-	"IMP/app/internal/service/providers"
 	"errors"
 	"fmt"
 	"strconv"
@@ -31,18 +29,12 @@ type TournamentProcessor struct {
 	teamsRepo          ports.TeamsRepo
 	gamesRepo          ports.GamesRepo
 	aggregator         ports.Aggregator
-	teamIdScope        string
+	source             ports.StatsSource
 }
 
 // NewTournamentProcessor связывает источник статистики, хранилище и уведомления.
 func NewTournamentProcessor(statsProvider ports.StatsProvider, serviceInterface PersistenceServiceInterface, playersRepo ports.PlayersRepo, teamsRepo ports.TeamsRepo, gamesRepo ports.GamesRepo, aggregator ports.Aggregator, tournament tournaments.TournamentModel) *TournamentProcessor {
-	// Обычно id команд уникальны в пределах провайдера; провайдер с несколькими базами сообщает свою сам.
-	teamIdScope := tournament.Provider.ProviderName
-	if scoped, ok := statsProvider.(ports.TeamIdScopeProvider); ok {
-		teamIdScope = scoped.TeamIdScope()
-	}
-
-	tournament.RegulationDuration = regulationDuration(tournament.Provider.ProviderName, tournament.RegulationDuration)
+	tournament.RegulationDuration = regulationDuration(tournament.RegulationDuration, statsProvider)
 	return &TournamentProcessor{
 		tournament:         tournament,
 		statsProvider:      statsProvider,
@@ -51,7 +43,7 @@ func NewTournamentProcessor(statsProvider ports.StatsProvider, serviceInterface 
 		teamsRepo:          teamsRepo,
 		gamesRepo:          gamesRepo,
 		aggregator:         aggregator,
-		teamIdScope:        teamIdScope,
+		source:             statsProvider.Source(),
 	}
 }
 
@@ -66,9 +58,9 @@ func (t TournamentProcessor) ProcessByPeriod(from, to time.Time) (int, error) {
 	for _, gameEntity := range gameEntities {
 		gameEntity.GameModel.TournamentId = t.tournament.Id
 		warn := func(reason string, known bool) {
-			warnSkippedGame(t.tournament, from, to, t.teamIdScope, gameEntity, reason, known, nil)
+			warnSkippedGame(t.tournament, from, to, t.source, gameEntity, reason, known, nil)
 		}
-		if invalid := validateGame(gameEntity, t.teamIdScope); invalid != nil {
+		if invalid := validateGame(gameEntity, t.source); invalid != nil {
 			warn(invalid.Error(), false)
 			continue
 		}
@@ -91,7 +83,7 @@ func (t TournamentProcessor) ProcessByPeriod(from, to time.Time) (int, error) {
 			if readErr != nil {
 				return len(savedGames), fmt.Errorf("read saved game: %w", readErr)
 			}
-			if conflict := identity.Check(gameEntity, t.teamIdScope); conflict != nil {
+			if conflict := identity.Check(gameEntity, t.source.Scope()); conflict != nil {
 				warn(conflict.Error(), false)
 			}
 			continue
@@ -111,14 +103,14 @@ func (t TournamentProcessor) ProcessByPeriod(from, to time.Time) (int, error) {
 			warn(bioErr.Error(), true)
 			continue
 		}
-		created, saveErr := t.persistenceService.SaveGame(gameEntity, t.teamIdScope)
+		created, saveErr := t.persistenceService.SaveGame(gameEntity, t.source)
 		if errors.Is(saveErr, errReadSavedGame) {
 			return len(savedGames), saveErr
 		}
 		if saveErr != nil {
 			var conflict *AmbiguousPlayerError
 			errors.As(saveErr, &conflict)
-			warnSkippedGame(t.tournament, from, to, t.teamIdScope, gameEntity, saveErr.Error(), true, conflict)
+			warnSkippedGame(t.tournament, from, to, t.source, gameEntity, saveErr.Error(), true, conflict)
 			continue
 		}
 		if !created {
@@ -200,14 +192,14 @@ func (t TournamentProcessor) resolveTeam(externalId int, candidate teams.TeamMod
 	team, err := t.lookupTeam(externalId, candidate)
 	if err != nil {
 		// Ошибку пишут в лог оркестратор и планировщик; здесь только добавляем, какую команду искали.
-		return teams.TeamModel{}, fmt.Errorf("resolve team %q (scope %s, external id %d) returned error: %w", candidate.Name, t.teamIdScope, externalId, err)
+		return teams.TeamModel{}, fmt.Errorf("resolve team %q (scope %s, external id %d) returned error: %w", candidate.Name, t.source.Scope(), externalId, err)
 	}
 	return team, nil
 }
 
 func (t TournamentProcessor) lookupTeam(externalId int, candidate teams.TeamModel) (teams.TeamModel, error) {
 	if externalId != 0 {
-		team, found, err := t.teamsRepo.FindByExternalId(t.teamIdScope, externalId)
+		team, found, err := t.teamsRepo.FindByExternalId(t.source.Scope(), externalId)
 		if err != nil {
 			return teams.TeamModel{}, fmt.Errorf("FindByExternalId returned error: %w", err)
 		}
@@ -229,7 +221,7 @@ func (t TournamentProcessor) lookupTeam(externalId int, candidate teams.TeamMode
 			"name":         team.Name,
 			"homeTown":     team.HomeTown,
 			"alias":        team.Alias,
-			"scope":        t.teamIdScope,
+			"scope":        t.source.Scope(),
 			"externalId":   externalId,
 			"tournamentId": t.tournament.Id,
 		})
@@ -240,23 +232,23 @@ func (t TournamentProcessor) lookupTeam(externalId int, candidate teams.TeamMode
 		return team, nil
 	}
 
-	err = t.teamsRepo.LinkExternalId(t.teamIdScope, externalId, team.Id)
+	err = t.teamsRepo.LinkExternalId(t.source.Scope(), externalId, team.Id)
 	if err != nil {
 		return teams.TeamModel{}, fmt.Errorf("LinkExternalId with team %d returned error: %w", team.Id, err)
 	}
 
 	// Перечитываем: связь мог первым записать другой воркер, и источник истины — то, что лежит в базе.
-	linked, found, err := t.teamsRepo.FindByExternalId(t.teamIdScope, externalId)
+	linked, found, err := t.teamsRepo.FindByExternalId(t.source.Scope(), externalId)
 	if err != nil {
 		return teams.TeamModel{}, fmt.Errorf("FindByExternalId after link returned error: %w", err)
 	}
 	if !found {
-		return teams.TeamModel{}, fmt.Errorf("team link (scope %s, external id %d) not found after insert", t.teamIdScope, externalId)
+		return teams.TeamModel{}, fmt.Errorf("team link (scope %s, external id %d) not found after insert", t.source.Scope(), externalId)
 	}
 	if !created {
 		composite_logger.Info("Team linked to provider id", map[string]interface{}{
 			"teamId":     linked.Id,
-			"scope":      t.teamIdScope,
+			"scope":      t.source.Scope(),
 			"externalId": externalId,
 		})
 	}
@@ -265,13 +257,13 @@ func (t TournamentProcessor) lookupTeam(externalId int, candidate teams.TeamMode
 }
 
 func (t TournamentProcessor) discoverAndIngestPlayers(game *games.GameStatEntity) error {
-	ids, err := rosterIDs(*game, t.teamIdScope)
+	ids, err := rosterIDs(*game, t.source)
 	if err != nil {
 		return err
 	}
 	var links map[string]players.PlayerModel
 	if len(ids) > 0 {
-		links, err = t.playersRepo.ListByExternalIds(t.teamIdScope, ids)
+		links, err = t.playersRepo.ListByExternalIds(t.source.Scope(), ids)
 		if err != nil {
 			return errors.New("failed to read player links")
 		}
@@ -294,8 +286,8 @@ func (t TournamentProcessor) ensurePlayerBio(row *players.PlayerStatisticEntity)
 	id := row.PlayerExternalId
 	player := &row.PlayerModel
 	player.FullName = strings.TrimSpace(player.FullName)
-	present, _ := externalid.Validate(t.teamIdScope, id)
-	if present && providers.NeedsBio(t.tournament.Provider.ProviderName, *player) {
+	present, _ := t.source.CheckID(id)
+	if present && t.statsProvider.NeedsBio(*player) {
 		bio, err := t.statsProvider.GetPlayerBio(id)
 		if err != nil {
 			return fmt.Errorf("failed to load biography for player %s", id)
@@ -316,9 +308,9 @@ func (t TournamentProcessor) ensurePlayerBio(row *players.PlayerStatisticEntity)
 	return nil
 }
 
-func warnSkippedGame(tournament tournaments.TournamentModel, from, to time.Time, scope string, game games.GameStatEntity, reason string, known bool, conflict *AmbiguousPlayerError) {
+func warnSkippedGame(tournament tournaments.TournamentModel, from, to time.Time, source ports.StatsSource, game games.GameStatEntity, reason string, known bool, conflict *AmbiguousPlayerError) {
 	fields := map[string]any{
-		"reason": reason, "scope": scope, "tournamentId": tournament.Id, "tournamentName": tournament.Name, "league": tournament.League.Name,
+		"reason": reason, "scope": source.Scope(), "tournamentId": tournament.Id, "tournamentName": tournament.Name, "league": tournament.League.Name,
 		"externalGameId": game.ExternalGameId, "scheduledAt": game.GameModel.ScheduledAt, "title": game.GameModel.Title, "periods": game.Periods,
 		"homeTeam": game.HomeTeamStat.TeamModel.Name, "awayTeam": game.AwayTeamStat.TeamModel.Name,
 		"homeTeamId": game.HomeTeamStat.TeamModel.Id, "awayTeamId": game.AwayTeamStat.TeamModel.Id,
@@ -357,7 +349,7 @@ func warnSkippedGame(tournament tournaments.TournamentModel, from, to time.Time,
 		fields["externalPlayerIds"] = conflict.ExternalIDs
 		fields["reason"] = conflict.Reason
 	} else if !known || len(game.HomeTeamStat.PlayerStats) == 0 || len(game.AwayTeamStat.PlayerStats) == 0 {
-		message += "\n" + sourceLink(scope, game.ExternalGameId, true)
+		message += "\n" + sourceLink(source.Scope(), game.ExternalGameId, true)
 	}
 	composite_logger.Warn(message, fields)
 }

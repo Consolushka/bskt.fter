@@ -102,7 +102,7 @@ func (s Adapter) uniqueGames(entries []CalendarGameEntity) []CalendarGameEntity 
 		}
 		id := entry.Game.Id
 		if id <= 0 {
-			calendar.Skip(s.options, "SPORTOTEKA", sportGame(entry), "invalid game ID")
+			calendar.Skip(s.options, s.source, sportGame(entry), "invalid game ID")
 			continue
 		}
 		index, seen := positions[id]
@@ -119,11 +119,11 @@ func (s Adapter) uniqueGames(entries []CalendarGameEntity) []CalendarGameEntity 
 	for _, entry := range unique {
 		switch {
 		case conflict[entry.Game.Id]:
-			calendar.Skip(s.options, "SPORTOTEKA", sportGame(entry), "conflicting calendar entries")
+			calendar.Skip(s.options, s.source, sportGame(entry), "conflicting calendar entries")
 		case !entry.Game.ValidTime():
-			calendar.Skip(s.options, "SPORTOTEKA", sportGame(entry), "invalid game time")
+			calendar.Skip(s.options, s.source, sportGame(entry), "invalid game time")
 		case entry.Team1.TeamId <= 0 || entry.Team2.TeamId <= 0 || entry.Team1.TeamId == entry.Team2.TeamId:
-			calendar.Skip(s.options, "SPORTOTEKA", sportGame(entry), "invalid team IDs")
+			calendar.Skip(s.options, s.source, sportGame(entry), "invalid team IDs")
 		default:
 			valid = append(valid, entry)
 		}
@@ -158,7 +158,7 @@ func mergeValue(dst **int, value *int) bool {
 }
 
 func (s Adapter) readSportGame(entry CalendarGameEntity, game *games.GameStatEntity) bool {
-	reject := func(reason string) bool { calendar.Skip(s.options, "SPORTOTEKA", *game, reason); return false }
+	reject := func(reason string) bool { calendar.Skip(s.options, s.source, *game, reason); return false }
 	box, err := s.client.BoxScore(game.ExternalGameId)
 	if err != nil || box.Status != "Ok" {
 		return reject("Sportoteka box score request failed")

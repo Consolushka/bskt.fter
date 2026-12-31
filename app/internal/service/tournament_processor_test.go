@@ -29,7 +29,7 @@ func TestNewTournamentProcessor(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockPersistence := NewMockPersistenceServiceInterface(ctrl)
-	mockStatsProvider := stats_provider.NewMockStatsProvider(ctrl)
+	mockStatsProvider := newStatsMock(t, ctrl, "ESPN_NBA")
 	mockPlayersRepo := players_repo.NewMockPlayersRepo(ctrl)
 	mockTeamsRepo := teams_repo.NewMockTeamsRepo(ctrl)
 	mockGamesRepo := games_repo.NewMockGamesRepo(ctrl)
@@ -47,7 +47,7 @@ func TestNewTournamentProcessor(t *testing.T) {
 	assert.Equal(t, mockPlayersRepo, processor.playersRepo)
 	assert.Equal(t, mockTeamsRepo, processor.teamsRepo)
 	assert.Equal(t, mockGamesRepo, processor.gamesRepo)
-	assert.Equal(t, "ESPN_NBA", processor.teamIdScope)
+	assert.Equal(t, "ESPN_NBA", processor.source.Scope())
 }
 
 // TestTournamentProcessor_GameDuration проверяет длительность при дополнении статистики и сохранении матча.
@@ -65,7 +65,7 @@ func TestTournamentProcessor_GameDuration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
-			stats := stats_provider.NewMockStatsProvider(ctrl)
+			stats := newStatsMock(t, ctrl, "API_NBA")
 			gamesRepo := games_repo.NewMockGamesRepo(ctrl)
 			teamsRepo := teams_repo.NewMockTeamsRepo(ctrl)
 			persistence := NewMockPersistenceServiceInterface(ctrl)
@@ -90,7 +90,7 @@ func TestTournamentProcessor_GameDuration(t *testing.T) {
 				assert.Equal(t, tc.want, game.GameModel.Duration)
 				return game, nil
 			})
-			persistence.EXPECT().SaveGame(gomock.Any(), "API_NBA").Do(func(game games.GameStatEntity, _ string) {
+			persistence.EXPECT().SaveGame(gomock.Any(), testSource(t, "API_NBA")).Do(func(game games.GameStatEntity, _ ports.StatsSource) {
 				assert.Equal(t, "5", game.ExternalGameId)
 				assert.Equal(t, tc.want, game.GameModel.Duration)
 			}).Return(true, nil)
@@ -122,7 +122,7 @@ func TestTournamentProcessor_ProcessByPeriod(t *testing.T) {
 		defer ctrl.Finish()
 
 		mockPersistence := NewMockPersistenceServiceInterface(ctrl)
-		mockStats := stats_provider.NewMockStatsProvider(ctrl)
+		mockStats := newStatsMock(t, ctrl, "API_NBA")
 		mockPlayers := players_repo.NewMockPlayersRepo(ctrl)
 		mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
@@ -144,7 +144,7 @@ func TestProcessorSkipsOnlyInvalidGame(t *testing.T) {
 	for _, stage := range []string{"existing", "conflict", "enrich", "missing home", "missing away", "read players", "timeout", "wrong date", "empty name", "save", "raced", "ambiguous"} {
 		t.Run(stage, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
-			stats := stats_provider.NewMockStatsProvider(ctrl)
+			stats := newStatsMock(t, ctrl, "ESPN_NBA")
 			gr := games_repo.NewMockGamesRepo(ctrl)
 			tr := teams_repo.NewMockTeamsRepo(ctrl)
 			pr := players_repo.NewMockPlayersRepo(ctrl)
@@ -198,14 +198,14 @@ func TestProcessorSkipsOnlyInvalidGame(t *testing.T) {
 					if stage == "ambiguous" {
 						err = &AmbiguousPlayerError{Reason: "namesakes", ExternalIDs: ids}
 					}
-					persistence.EXPECT().SaveGame(gomock.Any(), "ESPN_NBA").Return(false, err)
+					persistence.EXPECT().SaveGame(gomock.Any(), testSource(t, "ESPN_NBA")).Return(false, err)
 				}
 			}
 			gr.EXPECT().Exists(gomock.Any()).Return(false, nil)
 			stats.EXPECT().EnrichGameStats(gomock.Any()).DoAndReturn(enrich)
 			pr.EXPECT().ListByExternalIds("ESPN_NBA", ids).Return(map[string]players.PlayerModel{"1": {}}, nil)
 			stats.EXPECT().GetPlayerBio("2").Return(players.PlayerBioEntity{FullName: " ", BirthDate: first.GameModel.ScheduledAt}, nil)
-			persistence.EXPECT().SaveGame(gomock.Any(), "ESPN_NBA").DoAndReturn(func(game games.GameStatEntity, _ string) (bool, error) {
+			persistence.EXPECT().SaveGame(gomock.Any(), testSource(t, "ESPN_NBA")).DoAndReturn(func(game games.GameStatEntity, _ ports.StatsSource) (bool, error) {
 				require.Equal(t, "5", game.ExternalGameId)
 				require.Equal(t, "Zed", game.HomeTeamStat.PlayerStats[0].PlayerModel.FullName)
 				require.Equal(t, first.GameModel.ScheduledAt, game.HomeTeamStat.PlayerStats[0].PlayerModel.BirthDate)
@@ -238,7 +238,7 @@ func TestProcessorSkipsOnlyInvalidGame(t *testing.T) {
 // TestProcessorInvalidInput проверяет отказ до создания команды и поиска игры.
 func TestProcessorInvalidInput(t *testing.T) {
 	ctrl := gomock.NewController(t)
-	stats := stats_provider.NewMockStatsProvider(ctrl)
+	stats := newStatsMock(t, ctrl, teamsScope)
 	tr := teams_repo.NewMockTeamsRepo(ctrl)
 	gamesList := []games.GameStatEntity{saveInput(), saveInput(), saveInput(), saveInput()}
 	gamesList[0].GameModel.ScheduledAt = time.Time{}
@@ -270,10 +270,51 @@ func TestProcessorRepeatedID(t *testing.T) {
 			default:
 				away.PlayerStats[0].PlayerExternalId = "2"
 			}
-			processor := TournamentProcessor{teamIdScope: scope}
+			processor := TournamentProcessor{source: testSource(t, scope)}
 			require.ErrorContains(t, processor.discoverAndIngestPlayers(&game), "duplicate player ID")
 		}
 	}
+}
+
+// TestProcessorSkipsUnneededBio проверяет, что решение о карточке принимает провайдер, даже когда даты рождения нет.
+func TestProcessorSkipsUnneededBio(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	stats := stats_provider.NewMockStatsProvider(ctrl)
+	stats.EXPECT().NeedsBio(gomock.Any()).Return(false).Times(2)
+	pr := players_repo.NewMockPlayersRepo(ctrl)
+	pr.EXPECT().ListByExternalIds("ESPN_NBA", []string{"2", "1"})
+	processor := TournamentProcessor{source: testSource(t, "ESPN_NBA"), statsProvider: stats, playersRepo: pr}
+	game := saveInput()
+
+	// Для GetPlayerBio нет ожидания, поэтому его вызов уронит тест.
+	require.NoError(t, processor.discoverAndIngestPlayers(&game))
+}
+
+// testSource возвращает настоящие правила источника: сеть и ключи для них не нужны.
+func testSource(t *testing.T, scope string) ports.StatsSource {
+	t.Helper()
+	source, err := stats_provider.NewSources().ByScope(scope)
+	require.NoError(t, err)
+	return source
+}
+
+// newStatsMock подменяет запросы, а правила берёт у настоящего провайдера этого источника.
+func newStatsMock(t *testing.T, ctrl *gomock.Controller, scope string) *stats_provider.MockStatsProvider {
+	t.Helper()
+	name, host, _ := strings.Cut(scope, ":")
+	factory, err := stats_provider.NewRegistry(pollTestConfig()).ByName(name)
+	require.NoError(t, err)
+	external := "12"
+	provider, err := factory.StatsProvider(tournaments.TournamentProvider{
+		ExternalId: &external, Params: fmt.Appendf(nil, `{"leadHost":%q,"year":2026}`, host),
+	}, ports.PollOptions{})
+	require.NoError(t, err)
+
+	stats := stats_provider.NewMockStatsProvider(ctrl)
+	stats.EXPECT().Source().Return(testSource(t, scope)).AnyTimes()
+	stats.EXPECT().RegulationMinutes().DoAndReturn(provider.RegulationMinutes).AnyTimes()
+	stats.EXPECT().NeedsBio(gomock.Any()).DoAndReturn(provider.NeedsBio).AnyTimes()
+	return stats
 }
 
 type warningsRecorder struct {
@@ -360,7 +401,7 @@ func TestTournamentProcessor_ProcessByPeriod_WarnsAboutGamesOutsideTournamentDat
 				gameEntities = append(gameEntities, game)
 			}
 
-			mockStats := stats_provider.NewMockStatsProvider(ctrl)
+			mockStats := newStatsMock(t, ctrl, teamsScope)
 			mockStats.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return(gameEntities, nil)
 			mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 			expectTeamsFoundByName(mockTeams, "LAL", "BOS", len(gameEntities))
@@ -373,7 +414,7 @@ func TestTournamentProcessor_ProcessByPeriod_WarnsAboutGamesOutsideTournamentDat
 			if tc.exists {
 				mockGames.EXPECT().GetIdentity(gomock.Any()).Times(len(gameEntities))
 			} else {
-				mockPersistence.EXPECT().SaveGame(gomock.Any(), teamsScope).Return(tc.saveErr == nil, tc.saveErr).Times(len(gameEntities))
+				mockPersistence.EXPECT().SaveGame(gomock.Any(), testSource(t, teamsScope)).Return(tc.saveErr == nil, tc.saveErr).Times(len(gameEntities))
 			}
 			mockAggregator := ports.NewMockAggregator(ctrl)
 			mockAggregator.EXPECT().NotifyGameImported(uint(5)).Return(nil).AnyTimes()
@@ -398,7 +439,7 @@ func TestTournamentProcessor_ProcessByPeriod_WarnsAboutGamesOutsideTournamentDat
 		game := providerGame(0, 0)
 		game.GameModel.ScheduledAt = afterEnd
 
-		mockStats := stats_provider.NewMockStatsProvider(ctrl)
+		mockStats := newStatsMock(t, ctrl, teamsScope)
 		mockStats.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return([]games.GameStatEntity{game}, nil)
 		mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 		expectTeamsFoundByName(mockTeams, "LAL", "BOS", 1)
@@ -406,7 +447,7 @@ func TestTournamentProcessor_ProcessByPeriod_WarnsAboutGamesOutsideTournamentDat
 		mockGames := games_repo.NewMockGamesRepo(ctrl)
 		mockGames.EXPECT().Exists(gomock.Any()).Return(false, nil)
 		mockPersistence := NewMockPersistenceServiceInterface(ctrl)
-		mockPersistence.EXPECT().SaveGame(gomock.Any(), teamsScope).Return(true, nil)
+		mockPersistence.EXPECT().SaveGame(gomock.Any(), testSource(t, teamsScope)).Return(true, nil)
 		mockAggregator := ports.NewMockAggregator(ctrl)
 		mockAggregator.EXPECT().NotifyGameImported(uint(5)).Return(nil)
 
@@ -473,7 +514,7 @@ func newSavingRun(t *testing.T, game games.GameStatEntity) *savingRun {
 	ctrl := gomock.NewController(t)
 	run := &savingRun{teams: teams_repo.NewMockTeamsRepo(ctrl)}
 
-	mockStats := stats_provider.NewMockStatsProvider(ctrl)
+	mockStats := newStatsMock(t, ctrl, teamsScope)
 	mockStats.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return([]games.GameStatEntity{game}, nil)
 	mockStats.EXPECT().EnrichGameStats(gomock.Any()).DoAndReturn(func(g games.GameStatEntity) (games.GameStatEntity, error) {
 		return g, nil
@@ -484,7 +525,7 @@ func newSavingRun(t *testing.T, game games.GameStatEntity) *savingRun {
 		return false, nil
 	})
 	mockPersistence := NewMockPersistenceServiceInterface(ctrl)
-	mockPersistence.EXPECT().SaveGame(gomock.Any(), teamsScope).DoAndReturn(func(g games.GameStatEntity, _ string) (bool, error) {
+	mockPersistence.EXPECT().SaveGame(gomock.Any(), testSource(t, teamsScope)).DoAndReturn(func(g games.GameStatEntity, _ ports.StatsSource) (bool, error) {
 		run.saved = g
 		return true, nil
 	})
@@ -673,7 +714,7 @@ func TestTournamentProcessor_ProcessByPeriod_ReturnsErrorWhenTeamLookupFails(t *
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
-			mockStats := stats_provider.NewMockStatsProvider(ctrl)
+			mockStats := newStatsMock(t, ctrl, teamsScope)
 			mockStats.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return([]games.GameStatEntity{game}, nil)
 			mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
 			tc.setup(mockTeams)
@@ -695,51 +736,21 @@ func TestTournamentProcessor_ProcessByPeriod_ReturnsErrorWhenTeamLookupFails(t *
 	}
 }
 
-// scopedStatsProvider — провайдер, который дополнительно сообщает свою базу id команд.
-type scopedStatsProvider struct {
-	*stats_provider.MockStatsProvider
-	scope string
-}
+func TestNewTournamentProcessor_TakesScopeFromSource(t *testing.T) {
+	const scope = "INFOBASKET:org"
+	ctrl := gomock.NewController(t)
+	mockStats := newStatsMock(t, ctrl, scope)
+	mockStats.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return([]games.GameStatEntity{providerGame(homeExternalId, awayExternalId)}, nil)
+	mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
+	// Опрос обрывается на первой команде: здесь важно только, с какой базой id ушёл поиск.
+	mockTeams.EXPECT().FindByExternalId(scope, homeExternalId).Return(teams.TeamModel{}, false, errors.New("stop"))
+	recordWarnings(t)
 
-func (p scopedStatsProvider) TeamIdScope() string { return p.scope }
+	processor := NewTournamentProcessor(mockStats, NewMockPersistenceServiceInterface(ctrl), players_repo.NewMockPlayersRepo(ctrl), mockTeams, games_repo.NewMockGamesRepo(ctrl), ports.NewMockAggregator(ctrl), teamsTournament)
+	_, err := processor.ProcessByPeriod(time.Time{}, time.Time{})
 
-func TestNewTournamentProcessor_TakesTeamIdScopeFromProvider(t *testing.T) {
-	cases := []struct {
-		name          string
-		provider      func(*stats_provider.MockStatsProvider) ports.StatsProvider
-		expectedScope string
-	}{
-		{
-			name: "provider with own team id scope",
-			provider: func(m *stats_provider.MockStatsProvider) ports.StatsProvider {
-				return scopedStatsProvider{MockStatsProvider: m, scope: "INFOBASKET:org"}
-			},
-			expectedScope: "INFOBASKET:org",
-		},
-		{
-			name:          "provider without own team id scope",
-			provider:      func(m *stats_provider.MockStatsProvider) ports.StatsProvider { return m },
-			expectedScope: teamsScope,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			ctrl := gomock.NewController(t)
-			mockStats := stats_provider.NewMockStatsProvider(ctrl)
-			mockStats.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return([]games.GameStatEntity{providerGame(homeExternalId, awayExternalId)}, nil)
-			mockTeams := teams_repo.NewMockTeamsRepo(ctrl)
-			// Опрос обрывается на первой команде: здесь важно только, с какой базой id ушёл поиск.
-			mockTeams.EXPECT().FindByExternalId(tc.expectedScope, homeExternalId).Return(teams.TeamModel{}, false, errors.New("stop"))
-			recordWarnings(t)
-
-			processor := NewTournamentProcessor(tc.provider(mockStats), NewMockPersistenceServiceInterface(ctrl), players_repo.NewMockPlayersRepo(ctrl), mockTeams, games_repo.NewMockGamesRepo(ctrl), ports.NewMockAggregator(ctrl), teamsTournament)
-			_, err := processor.ProcessByPeriod(time.Time{}, time.Time{})
-
-			require.Error(t, err)
-			assert.Equal(t, tc.expectedScope, processor.teamIdScope)
-		})
-	}
+	require.Error(t, err)
+	assert.Equal(t, scope, processor.source.Scope())
 }
 
 func setFirstPlayerData(first *games.GameStatEntity, stage string) {
@@ -764,9 +775,9 @@ func TestPartialCounts(t *testing.T) {
 	game := saveInput()
 	game.HomeTeamStat.PlayerStats = []players.PlayerStatisticEntity{}
 	game.AwayTeamStat.PlayerStats = nil
-	warnSkippedGame(teamsTournament, time.Time{}, time.Time{}, "SPORTOTEKA", game, "missing stats", false, nil)
+	warnSkippedGame(teamsTournament, time.Time{}, time.Time{}, testSource(t, "SPORTOTEKA"), game, "missing stats", false, nil)
 	warnings := rec.entries("Game skipped\nhttps://basket.sportoteka.org/api/abc/games/game?id=4&lang=en")
-	warnSkippedGame(teamsTournament, time.Time{}, time.Time{}, "API_BASKETBALL", game, "missing stats", true, nil)
+	warnSkippedGame(teamsTournament, time.Time{}, time.Time{}, testSource(t, "API_BASKETBALL"), game, "missing stats", true, nil)
 	require.Len(t, rec.entries("Game skipped\nAPI key required\nhttps://v1.basketball.api-sports.io/games/statistics/players?id=4"), 1)
 	require.Len(t, warnings, 1)
 	require.Equal(t, 0, warnings[0]["homePlayers"])

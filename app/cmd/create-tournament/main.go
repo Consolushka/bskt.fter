@@ -3,12 +3,11 @@ package main
 import (
 	"IMP/app/database"
 	"IMP/app/internal/adapters/leagues_repo"
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/adapters/tournaments_repo"
 	"IMP/app/internal/infra/config"
 	"IMP/app/internal/infra/logger"
-	"IMP/app/internal/ports"
 	"IMP/app/internal/service"
-	"IMP/app/internal/service/providers"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -70,14 +69,10 @@ func main() {
 
 	db := database.OpenDbConnection(cfg.Database)
 
-	factory := func(providerName string, externalId *string, params *map[string]interface{}) (ports.StatsProvider, error) {
-		return providers.NewProvider(providerName, externalId, params, cfg.Providers, ports.PollOptions{})
-	}
-
 	registrar := service.NewTournamentRegistrar(
 		leagues_repo.NewGormRepo(db),
 		tournaments_repo.NewGormRepo(db),
-		factory,
+		stats_provider.NewRegistry(cfg.Providers),
 	)
 
 	created, err := registrar.Create(service.CreateTournamentInput{

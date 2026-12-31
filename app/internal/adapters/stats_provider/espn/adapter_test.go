@@ -254,7 +254,7 @@ func TestEspnNbaStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 func TestESPNPeriodConflict(t *testing.T) {
 	adapter, client := testAdapter(t)
 	var skipped int
-	adapter.options.OnSkippedGame = func(_ string, _ games.GameStatEntity, _ string) { skipped++ }
+	adapter.options.OnSkippedGame = func(_ ports.StatsSource, _ games.GameStatEntity, _ string) { skipped++ }
 	first := finishedEvent("7", "2026-10-29T00:00Z", "MIN", "GS", 100, 90)
 	other := finishedEvent("7", "2026-10-29T00:00Z", "MIN", "GS", 100, 90)
 	other.Competitions[0].Status.Period = 3

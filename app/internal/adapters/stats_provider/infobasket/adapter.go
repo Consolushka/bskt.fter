@@ -46,9 +46,6 @@ func (i Adapter) NeedsBio(_ players.PlayerModel) bool {
 	return false
 }
 
-// TeamIdScope разделяет базы номеров у разных поддоменов.
-func (i Adapter) TeamIdScope() string { return i.source.Scope() }
-
 // GetPlayerBio не делает запроса, данные игрока уже есть в протоколе.
 func (i Adapter) GetPlayerBio(string) (players.PlayerBioEntity, error) {
 	return players.PlayerBioEntity{}, nil
@@ -76,14 +73,14 @@ func (i Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 	for _, row := range schedule {
 		entry, parseErr := parseSchedule(row)
 		if parseErr != nil {
-			calendar.Skip(i.options, i.TeamIdScope(), entry.game, "invalid schedule date")
+			calendar.Skip(i.options, i.source, entry.game, "invalid schedule date")
 			continue
 		}
 		if !entry.inPeriod(from, to) {
 			continue
 		}
 		if row.GameID <= 0 {
-			calendar.Skip(i.options, i.TeamIdScope(), entry.game, "invalid game ID")
+			calendar.Skip(i.options, i.source, entry.game, "invalid game ID")
 			continue
 		}
 		if len(entries[row.GameID]) == 0 {
@@ -95,7 +92,7 @@ func (i Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 	for _, id := range order {
 		entry, reason := mergeSchedule(entries[id])
 		if reason != "" {
-			calendar.Skip(i.options, i.TeamIdScope(), entry.game, reason)
+			calendar.Skip(i.options, i.source, entry.game, reason)
 			continue
 		}
 		game, ok := i.readInfobasket(entry, fresh)
@@ -106,7 +103,6 @@ func (i Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 	return result, nil
 }
 
-var _ ports.TeamIdScopeProvider = (*Adapter)(nil)
 var _ ports.StatsProvider = (*Adapter)(nil)
 
 type scheduledGame struct {
@@ -207,7 +203,7 @@ func conflictingSchedules(copies []scheduledGame) string {
 func (i Adapter) readInfobasket(entry scheduledGame, fresh func() ([]GameScheduleDto, error)) (games.GameStatEntity, bool) {
 	game := entry.game
 	reject := func(reason string) (games.GameStatEntity, bool) {
-		calendar.Skip(i.options, i.TeamIdScope(), game, reason)
+		calendar.Skip(i.options, i.source, game, reason)
 		return games.GameStatEntity{}, false
 	}
 	box, err := i.client.BoxScore(game.ExternalGameId)

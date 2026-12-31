@@ -96,7 +96,7 @@ func (a Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 			entries = append(entries, calendar.Entry{Game: game})
 		}
 	}
-	return calendar.Unique(entries, "API_BASKETBALL", a.options), nil
+	return calendar.Unique(entries, a.source, a.options), nil
 }
 
 // EnrichGameStats запрашивает строки игроков и сверяет их с игрой календаря.

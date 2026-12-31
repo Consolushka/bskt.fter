@@ -68,7 +68,7 @@ func (a Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 	for day := from.UTC().Truncate(24 * time.Hour); !day.After(to); day = day.AddDate(0, 0, 1) {
 		if skipNBADate(day, to, now) {
 			if a.options.OnSkippedDate != nil {
-				a.options.OnSkippedDate(day)
+				a.options.OnSkippedDate(a.source, day, "48-hour limit")
 			}
 			continue
 		}
@@ -90,7 +90,7 @@ func (a Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 			entries = append(entries, calendar.Entry{Game: game})
 		}
 	}
-	return calendar.Unique(entries, "API_NBA", a.options), nil
+	return calendar.Unique(entries, a.source, a.options), nil
 }
 
 // EnrichGameStats запрашивает строки игроков и сверяет их с игрой календаря.

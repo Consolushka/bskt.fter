@@ -77,13 +77,15 @@ func TestRegistryRules(t *testing.T) {
 
 // TestRegistryScopes проверяет единую запись поддомена и отказ от неизвестных источников.
 func TestRegistryScopes(t *testing.T) {
-	source, err := NewSources().ByScope("INFOBASKET:ReG")
-	require.NoError(t, err)
-	assert.Equal(t, "INFOBASKET:reg", source.Scope())
+	for _, scope := range []string{"INFOBASKET:reg", "INFOBASKET:ReG", "INFOBASKET:REG"} {
+		source, err := NewSources().ByScope(scope)
+		require.NoError(t, err, scope)
+		assert.Equal(t, "INFOBASKET:reg", source.Scope(), scope)
+	}
 
 	for _, scope := range []string{"", "UNKNOWN", "espn_nba", "ESPN_NBA:reg", "API_NBA:", "INFOBASKET", "INFOBASKET:",
-		"INFOBASKET:a.b", "INFOBASKET:x/y", "INFOBASKET:" + strings.Repeat("x", 64)} {
-		source, err = NewSources().ByScope(scope)
+		"INFOBASKET:a.b", "INFOBASKET:x/y", "INFOBASKET:-reg", "INFOBASKET:reg-", "INFOBASKET:" + strings.Repeat("x", 64)} {
+		source, err := NewSources().ByScope(scope)
 		require.ErrorContains(t, err, "game statistics source", scope)
 		assert.Nil(t, source, scope)
 	}

@@ -4,7 +4,7 @@ import (
 	"IMP/app/internal/core/leagues"
 	"IMP/app/internal/core/tournaments"
 	"IMP/app/internal/ports"
-	"IMP/app/internal/service/providers"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -12,11 +12,6 @@ import (
 
 	compositelogger "github.com/Consolushka/golang.composite_logger/pkg"
 )
-
-// ProviderFactory строит провайдера данных по его имени и конфигу.
-// Инжектируется (а не вызывается напрямую), чтобы use-case можно было
-// тестировать с подставным провайдером без реальных HTTP-клиентов.
-type ProviderFactory func(providerName string, externalId *string, params *map[string]interface{}) (ports.StatsProvider, error)
 
 // CreateTournamentInput — данные для регистрации турнира.
 // StartAt/EndAt опциональны: если не заданы, даты пытаемся взять у провайдера.
@@ -42,18 +37,18 @@ type CreateTournamentInput struct {
 type TournamentRegistrar struct {
 	leaguesRepo     ports.LeaguesRepo
 	tournamentsRepo ports.TournamentsRepo
-	newProvider     ProviderFactory
+	factories       ports.StatsFactories
 }
 
 func NewTournamentRegistrar(
 	leaguesRepo ports.LeaguesRepo,
 	tournamentsRepo ports.TournamentsRepo,
-	newProvider ProviderFactory,
+	factories ports.StatsFactories,
 ) *TournamentRegistrar {
 	return &TournamentRegistrar{
 		leaguesRepo:     leaguesRepo,
 		tournamentsRepo: tournamentsRepo,
-		newProvider:     newProvider,
+		factories:       factories,
 	}
 }
 
@@ -67,8 +62,20 @@ func (r *TournamentRegistrar) Create(input CreateTournamentInput) (tournaments.T
 	if input.RegulationDuration < 0 || input.RegulationDuration > math.MaxInt32 {
 		return tournaments.TournamentModel{}, fmt.Errorf("invalid regulation duration: %d", input.RegulationDuration)
 	}
+	settings := tournaments.TournamentProvider{ProviderName: input.ProviderName, ExternalId: input.ExternalId}
+	if input.Params != nil {
+		params, err := json.Marshal(*input.Params)
+		if err != nil {
+			return tournaments.TournamentModel{}, fmt.Errorf("marshal provider params returned error: %w", err)
+		}
+		settings.Params = params
+	}
+	factory, err := r.factories.ByName(input.ProviderName)
+	if err != nil {
+		return tournaments.TournamentModel{}, fmt.Errorf("create provider %q returned error: %w", input.ProviderName, err)
+	}
 	// Фабрика заодно валидирует, что для провайдера переданы нужные externalId/params.
-	provider, err := r.newProvider(input.ProviderName, input.ExternalId, input.Params)
+	provider, err := factory.StatsProvider(settings, ports.PollOptions{})
 	if err != nil {
 		return tournaments.TournamentModel{}, fmt.Errorf("create provider %q returned error: %w", input.ProviderName, err)
 	}
@@ -83,14 +90,6 @@ func (r *TournamentRegistrar) Create(input CreateTournamentInput) (tournaments.T
 		return tournaments.TournamentModel{}, fmt.Errorf("ensure league %q returned error: %w", input.LeagueName, err)
 	}
 
-	var paramsJSON []byte
-	if input.Params != nil {
-		paramsJSON, err = json.Marshal(*input.Params)
-		if err != nil {
-			return tournaments.TournamentModel{}, fmt.Errorf("marshal provider params returned error: %w", err)
-		}
-	}
-
 	created, err := r.tournamentsRepo.Create(
 		tournaments.TournamentModel{
 			LeagueId:           league.Id,
@@ -98,14 +97,10 @@ func (r *TournamentRegistrar) Create(input CreateTournamentInput) (tournaments.T
 			Tier:               input.Tier,
 			StartAt:            start,
 			EndAt:              end,
-			RegulationDuration: regulationDuration(input.ProviderName, input.RegulationDuration),
+			RegulationDuration: regulationDuration(input.RegulationDuration, provider),
 			OvertimeDuration:   input.OvertimeDuration,
 		},
-		tournaments.TournamentProvider{
-			ProviderName: input.ProviderName,
-			ExternalId:   input.ExternalId,
-			Params:       paramsJSON,
-		},
+		settings,
 	)
 	if err != nil {
 		return tournaments.TournamentModel{}, fmt.Errorf("create tournament %q returned error: %w", input.Name, err)
@@ -115,14 +110,8 @@ func (r *TournamentRegistrar) Create(input CreateTournamentInput) (tournaments.T
 }
 
 // Старые версии команды регистрации записывали ноль, если флаг не был задан.
-func regulationDuration(provider string, minutes int) int {
-	if minutes != 0 {
-		return minutes
-	}
-	if provider == providers.ApiNba || provider == providers.EspnNba {
-		return 48
-	}
-	return 40
+func regulationDuration(minutes int, provider ports.StatsProvider) int {
+	return cmp.Or(minutes, provider.RegulationMinutes())
 }
 
 // resolvePeriod определяет даты сезона по приоритету:

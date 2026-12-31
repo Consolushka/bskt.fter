@@ -1,13 +1,9 @@
 package service
 
 import (
-	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/tournament_poll_logs"
 	"IMP/app/internal/core/tournaments"
-	"IMP/app/internal/infra/config"
 	"IMP/app/internal/ports"
-	"IMP/app/internal/service/providers"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"sort"
@@ -25,7 +21,7 @@ type TournamentsOrchestrator struct {
 	gamesRepo          ports.GamesRepo
 	pollLogRepo        ports.TournamentPollLogsRepo
 	aggregator         ports.Aggregator
-	providersCfg       config.ProvidersConfig
+	factories          ports.StatsFactories
 }
 
 func NewTournamentsOrchestrator(
@@ -36,7 +32,7 @@ func NewTournamentsOrchestrator(
 	gamesRepo ports.GamesRepo,
 	pollLogRepo ports.TournamentPollLogsRepo,
 	aggregator ports.Aggregator,
-	providersCfg config.ProvidersConfig,
+	factories ports.StatsFactories,
 ) *TournamentsOrchestrator {
 	return &TournamentsOrchestrator{
 		persistenceService: persistenceService,
@@ -46,7 +42,7 @@ func NewTournamentsOrchestrator(
 		gamesRepo:          gamesRepo,
 		pollLogRepo:        pollLogRepo,
 		aggregator:         aggregator,
-		providersCfg:       providersCfg,
+		factories:          factories,
 	}
 }
 
@@ -69,31 +65,12 @@ func (t TournamentsOrchestrator) ProcessAll(from, to time.Time) error {
 func (t TournamentsOrchestrator) ProcessTournament(tournament tournaments.TournamentModel, from, to time.Time, nextPollAt *time.Time, manual bool) error {
 	pollStartAt := time.Now()
 
-	var params *map[string]interface{}
-	if len(tournament.Provider.Params) == 0 {
-		params = nil
-	} else {
-		err := json.Unmarshal(tournament.Provider.Params, &params)
-		if err != nil {
-			return fmt.Errorf("error while unmarshalling provider params for tournament %d: %w", tournament.Id, err)
-		}
+	factory, err := t.factories.ByName(tournament.Provider.ProviderName)
+	if err != nil {
+		return fmt.Errorf("error while creating stats provider for tournament %d: %w", tournament.Id, err)
 	}
-
-	searchFrom := from.Add(-24 * time.Hour)
-	if manual && tournament.Provider.ProviderName == providers.Sportoteka {
-		searchFrom = from
-	}
-	options := ports.PollOptions{Manual: manual, OnSkippedGame: func(scope string, game games.GameStatEntity, reason string) {
-		warnSkippedGame(tournament, searchFrom, to, scope, game, reason, false, nil)
-	}}
-	if manual {
-		options.OnSkippedDate = func(day time.Time) {
-			if !day.Before(from.UTC().Truncate(24*time.Hour)) && !day.After(to) {
-				compositelogger.Warn("API NBA date skipped", map[string]any{"scope": providers.ApiNba, "tournamentId": tournament.Id, "tournamentName": tournament.Name, "dateUTC": day.UTC().Format(time.DateOnly), "reason": "48-hour limit"})
-			}
-		}
-	}
-	statsProvider, err := providers.NewProvider(tournament.Provider.ProviderName, tournament.Provider.ExternalId, params, t.providersCfg, options)
+	searchFrom, options := pollSettings(factory, tournament, from, to, manual)
+	statsProvider, err := factory.StatsProvider(tournament.Provider, options)
 	if err != nil {
 		return fmt.Errorf("error while creating stats provider for tournament %d: %w", tournament.Id, err)
 	}

@@ -1,13 +1,30 @@
 package calendar
 
 import (
+	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/ports"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 )
+
+// numericSource заменяет настоящий источник: пакеты провайдеров сами импортируют calendar.
+type numericSource struct{ ports.StatsSource }
+
+// Scope возвращает имя, которое тест ищет в предупреждениях.
+func (numericSource) Scope() string { return "API_NBA" }
+
+// CheckID проверяет номер по общему правилу числовых источников.
+func (numericSource) CheckID(id string) (bool, error) {
+	present, err := externalid.CheckNumeric(id)
+	if err != nil {
+		return false, fmt.Errorf("API_NBA: %w", err)
+	}
+	return present, nil
+}
 
 // TestUniqueGames проверяет порядок игр и одно предупреждение на конфликтующий номер.
 func TestUniqueGames(t *testing.T) {
@@ -38,10 +55,10 @@ func TestUniqueGames(t *testing.T) {
 			other.Game.GameModel.ScheduledAt = day.In(time.FixedZone("NY", -5*60*60))
 			other.Game.Periods, other.Reason = tc.otherPeriods, tc.reason
 			var warnings []string
-			options := ports.PollOptions{OnSkippedGame: func(scope string, game games.GameStatEntity, reason string) {
-				warnings = append(warnings, scope+" "+game.ExternalGameId+" "+reason)
+			options := ports.PollOptions{OnSkippedGame: func(source ports.StatsSource, game games.GameStatEntity, reason string) {
+				warnings = append(warnings, source.Scope()+" "+game.ExternalGameId+" "+reason)
 			}}
-			got := Unique([]Entry{first, second, other, third, first}, "API_NBA", options)
+			got := Unique([]Entry{first, second, other, third, first}, numericSource{}, options)
 			if tc.conflict {
 				assert.Equal(t, []games.GameStatEntity{second.Game, third.Game}, got)
 				assert.Equal(t, []string{"API_NBA 20 conflicting calendar entries"}, warnings)

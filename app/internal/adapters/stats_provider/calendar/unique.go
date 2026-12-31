@@ -1,7 +1,6 @@
 package calendar
 
 import (
-	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/ports"
 	"time"
@@ -18,14 +17,14 @@ type Entry struct {
 
 // Unique убирает повторы игр и отсеивает непригодные.
 // Копии собираем до запроса протокола. Порядок первых появлений игр сохраняется.
-func Unique(entries []Entry, scope string, options ports.PollOptions) []games.GameStatEntity {
+func Unique(entries []Entry, source ports.StatsSource, options ports.PollOptions) []games.GameStatEntity {
 	positions := make(map[string]int)
 	unique := make([]Entry, 0, len(entries))
 	for _, entry := range entries {
 		game := entry.Game
 		id := game.ExternalGameId
-		if ok, _ := externalid.Validate(scope, id); !ok {
-			Skip(options, scope, game, "invalid game ID")
+		if ok, _ := source.CheckID(id); !ok {
+			Skip(options, source, game, "invalid game ID")
 			continue
 		}
 		index, seen := positions[id]
@@ -39,7 +38,7 @@ func Unique(entries []Entry, scope string, options ports.PollOptions) []games.Ga
 	result := make([]games.GameStatEntity, 0, len(unique))
 	for _, entry := range unique {
 		if reason := entry.skipReason(); reason != "" {
-			Skip(options, scope, entry.Game, reason)
+			Skip(options, source, entry.Game, reason)
 			continue
 		}
 		result = append(result, entry.Game)
@@ -72,8 +71,8 @@ func (e Entry) skipReason() string {
 }
 
 // Skip сообщает о пропущенной игре, если вызывающий хочет об этом знать.
-func Skip(options ports.PollOptions, scope string, game games.GameStatEntity, reason string) {
+func Skip(options ports.PollOptions, source ports.StatsSource, game games.GameStatEntity, reason string) {
 	if options.OnSkippedGame != nil {
-		options.OnSkippedGame(scope, game, reason)
+		options.OnSkippedGame(source, game, reason)
 	}
 }

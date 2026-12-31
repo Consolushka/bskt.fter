@@ -186,8 +186,8 @@ func TestBasketballFinalCopy(t *testing.T) {
 			client := NewMockClientInterface(gomock.NewController(t))
 			var warnings []string
 			adapter := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), 12, ports.PollOptions{
-				OnSkippedGame: func(scope string, skipped games.GameStatEntity, reason string) {
-					warnings = append(warnings, scope+" "+skipped.ExternalGameId+" "+reason)
+				OnSkippedGame: func(source ports.StatsSource, skipped games.GameStatEntity, reason string) {
+					warnings = append(warnings, source.Scope()+" "+skipped.ExternalGameId+" "+reason)
 				},
 			})
 			rows := []GameEntity{game, game}

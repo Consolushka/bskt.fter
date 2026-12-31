@@ -168,7 +168,20 @@ func match(day int) games.GameStatEntity {
 }
 
 func (f *postgresImport) process(game games.GameStatEntity, want int) func() error {
+	// Правила берём у провайдера из настроек турнира: сценарии меняют его имя.
+	limits := config.ProvidersConfig{ApiNbaRateLimit: 1, ApiBasketballRateLimit: 1}
+	factory, err := stats_provider.NewRegistry(limits).ByName(f.tournament.Provider.ProviderName)
+	if err != nil {
+		f.ctrl.T.Fatalf("find provider: %v", err)
+	}
+	rules, err := factory.StatsProvider(f.tournament.Provider, ports.PollOptions{})
+	if err != nil {
+		f.ctrl.T.Fatalf("create provider: %v", err)
+	}
 	provider := stats_provider.NewMockStatsProvider(f.ctrl)
+	provider.EXPECT().Source().Return(rules.Source()).AnyTimes()
+	provider.EXPECT().RegulationMinutes().DoAndReturn(rules.RegulationMinutes).AnyTimes()
+	provider.EXPECT().NeedsBio(gomock.Any()).DoAndReturn(rules.NeedsBio).AnyTimes()
 	provider.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return([]games.GameStatEntity{game}, nil)
 	provider.EXPECT().EnrichGameStats(gomock.Any()).DoAndReturn(func(g games.GameStatEntity) (games.GameStatEntity, error) {
 		return g, nil
@@ -499,7 +512,7 @@ func testCalendarFailure(t *testing.T) {
 	logs := tournament_poll_logs_repo.NewGormRepo(f.db)
 	orchestrator := service.NewTournamentsOrchestrator(service.NewPersistenceService(game_transaction.NewGorm(f.db)),
 		tournaments_repo.NewGormRepo(f.db), f.repo, teams_repo.NewGormRepo(f.db), games_repo.NewGormRepo(f.db),
-		logs, f.webhook, config.ProvidersConfig{})
+		logs, f.webhook, stats_provider.NewRegistry(config.ProvidersConfig{}))
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
 	http.DefaultTransport = calendarResponse(`{"events":[]}`)

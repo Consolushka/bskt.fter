@@ -2,6 +2,7 @@ package service
 
 import (
 	"IMP/app/internal/adapters/leagues_repo"
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/adapters/tournaments_repo"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/leagues"
@@ -21,7 +22,7 @@ import (
 type fakeStatsProvider struct{}
 
 func (fakeStatsProvider) Source() ports.StatsSource         { return nil }
-func (fakeStatsProvider) RegulationMinutes() int            { return 0 }
+func (fakeStatsProvider) RegulationMinutes() int            { return 40 }
 func (fakeStatsProvider) NeedsBio(players.PlayerModel) bool { return false }
 
 func (fakeStatsProvider) GetGamesStatsByPeriod(_, _ time.Time) ([]games.GameStatEntity, error) {
@@ -52,11 +53,12 @@ func newRegistrar(ctrl *gomock.Controller, provider ports.StatsProvider) (*Tourn
 
 	tournamentsRepo := tournaments_repo.NewMockTournamentsRepo(ctrl)
 
-	factory := func(_ string, _ *string, _ *map[string]interface{}) (ports.StatsProvider, error) {
-		return provider, nil
-	}
+	factory := stats_provider.NewMockStatsFactory(ctrl)
+	factory.EXPECT().StatsProvider(gomock.Any(), ports.PollOptions{}).Return(provider, nil)
+	factories := stats_provider.NewMockStatsFactories(ctrl)
+	factories.EXPECT().ByName(gomock.Any()).Return(factory, nil)
 
-	return NewTournamentRegistrar(leaguesRepo, tournamentsRepo, factory), tournamentsRepo
+	return NewTournamentRegistrar(leaguesRepo, tournamentsRepo, factories), tournamentsRepo
 }
 
 // captureCreate настраивает мок Create так, чтобы вернуть переданный турнир и
@@ -180,13 +182,57 @@ func TestTournamentRegistrar_Create(t *testing.T) {
 		// репозитории без ожиданий: любой их вызов провалит тест
 		leaguesRepo := leagues_repo.NewMockLeaguesRepo(ctrl)
 		tournamentsRepo := tournaments_repo.NewMockTournamentsRepo(ctrl)
-		factory := func(_ string, _ *string, _ *map[string]interface{}) (ports.StatsProvider, error) {
-			return nil, errors.New("external id must be set")
-		}
-		registrar := NewTournamentRegistrar(leaguesRepo, tournamentsRepo, factory)
+		factory := stats_provider.NewMockStatsFactory(ctrl)
+		factory.EXPECT().StatsProvider(gomock.Any(), gomock.Any()).Return(nil, errors.New("external id must be set"))
+		factories := stats_provider.NewMockStatsFactories(ctrl)
+		factories.EXPECT().ByName("API_BASKETBALL").Return(factory, nil)
+		registrar := NewTournamentRegistrar(leaguesRepo, tournamentsRepo, factories)
 
 		_, err := registrar.Create(CreateTournamentInput{Name: "T", ProviderName: "API_BASKETBALL"})
 
 		require.Error(t, err)
+	})
+
+	t.Run("returns error and skips persistence when provider is unknown", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		// репозитории без ожиданий: любой их вызов провалит тест
+		factories := stats_provider.NewMockStatsFactories(ctrl)
+		factories.EXPECT().ByName("UNKNOWN").Return(nil, errors.New("unknown provider: UNKNOWN"))
+		registrar := NewTournamentRegistrar(leagues_repo.NewMockLeaguesRepo(ctrl), tournaments_repo.NewMockTournamentsRepo(ctrl), factories)
+
+		_, err := registrar.Create(CreateTournamentInput{Name: "T", ProviderName: "UNKNOWN"})
+
+		require.EqualError(t, err, `create provider "UNKNOWN" returned error: unknown provider: UNKNOWN`)
+	})
+
+	t.Run("keeps explicit regulation duration", func(t *testing.T) {
+		registrar, repo := newRegistrar(gomock.NewController(t), fakeStatsProvider{})
+		var captured tournaments.TournamentModel
+		captureCreate(repo, &captured)
+
+		_, err := registrar.Create(CreateTournamentInput{Name: "T", ProviderName: "INFOBASKET", RegulationDuration: 32})
+
+		require.NoError(t, err)
+		assert.Equal(t, 32, captured.RegulationDuration)
+	})
+
+	t.Run("passes the same provider settings to factory and repository", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		external := "vbl"
+		settings := tournaments.TournamentProvider{ProviderName: "SPORTOTEKA", ExternalId: &external, Params: []byte(`{"year":2025}`)}
+		factory := stats_provider.NewMockStatsFactory(ctrl)
+		factory.EXPECT().StatsProvider(settings, ports.PollOptions{}).Return(fakeStatsProvider{}, nil)
+		factories := stats_provider.NewMockStatsFactories(ctrl)
+		factories.EXPECT().ByName("SPORTOTEKA").Return(factory, nil)
+		leaguesRepo := leagues_repo.NewMockLeaguesRepo(ctrl)
+		leaguesRepo.EXPECT().FirstOrCreate(gomock.Any())
+		tournamentsRepo := tournaments_repo.NewMockTournamentsRepo(ctrl)
+		tournamentsRepo.EXPECT().Create(gomock.Any(), settings)
+
+		_, err := NewTournamentRegistrar(leaguesRepo, tournamentsRepo, factories).Create(CreateTournamentInput{
+			Name: "T", ProviderName: "SPORTOTEKA", ExternalId: &external, Params: &map[string]any{"year": 2025},
+		})
+
+		require.NoError(t, err)
 	})
 }

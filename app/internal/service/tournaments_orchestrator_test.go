@@ -16,6 +16,7 @@ import (
 
 	"IMP/app/internal/adapters/games_repo"
 	"IMP/app/internal/adapters/players_repo"
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/adapters/teams_repo"
 	"IMP/app/internal/adapters/tournament_poll_logs_repo"
 	"IMP/app/internal/adapters/tournaments_repo"
@@ -41,9 +42,9 @@ func TestNewTournamentsOrchestrator(t *testing.T) {
 	gamesRepo := games_repo.NewMockGamesRepo(ctrl)
 	pollLogRepo := tournament_poll_logs_repo.NewMockTournamentPollLogsRepo(ctrl)
 	mockAggregator := ports.NewMockAggregator(ctrl)
-	providersCfg := config.ProvidersConfig{}
+	factories := stats_provider.NewRegistry(pollTestConfig())
 
-	result := NewTournamentsOrchestrator(persistence, tournamentsRepo, playersRepo, teamsRepo, gamesRepo, pollLogRepo, mockAggregator, providersCfg)
+	result := NewTournamentsOrchestrator(persistence, tournamentsRepo, playersRepo, teamsRepo, gamesRepo, pollLogRepo, mockAggregator, factories)
 
 	assert.NotNil(t, result)
 	assert.Equal(t, persistence, result.persistenceService)
@@ -66,9 +67,9 @@ func TestTournamentsOrchestrator_ProcessAll(t *testing.T) {
 	gamesRepo := games_repo.NewMockGamesRepo(ctrl)
 	pollLogRepo := tournament_poll_logs_repo.NewMockTournamentPollLogsRepo(ctrl)
 	mockAggregator := ports.NewMockAggregator(ctrl)
-	providersCfg := config.ProvidersConfig{}
+	factories := stats_provider.NewRegistry(pollTestConfig())
 
-	orchestrator := NewTournamentsOrchestrator(persistence, tournamentsRepo, playersRepo, teamsRepo, gamesRepo, pollLogRepo, mockAggregator, providersCfg)
+	orchestrator := NewTournamentsOrchestrator(persistence, tournamentsRepo, playersRepo, teamsRepo, gamesRepo, pollLogRepo, mockAggregator, factories)
 	from := time.Date(2026, 2, 14, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 2, 14, 23, 59, 59, 0, time.UTC)
 
@@ -85,11 +86,13 @@ func TestTournamentsOrchestrator_ProcessAll(t *testing.T) {
 	})
 
 	t.Run("processes non-empty tournaments and enters goroutine loop branches", func(t *testing.T) {
+		external := "12"
 		tournamentsRepo.EXPECT().ListActive().Return([]tournaments.TournamentModel{
 			{
 				Id: 1,
 				Provider: tournaments.TournamentProvider{
-					ProviderName: "API_NBA",
+					ProviderName: "INFOBASKET",
+					ExternalId:   &external,
 					Params:       []byte("{invalid-json}"),
 				},
 			},
@@ -118,7 +121,7 @@ func TestPollLog(t *testing.T) {
 			pr := players_repo.NewMockPlayersRepo(ctrl)
 			persistence := NewMockPersistenceServiceInterface(ctrl)
 			aggregator := ports.NewMockAggregator(ctrl)
-			orchestrator := NewTournamentsOrchestrator(persistence, nil, pr, teamsRepo, gamesRepo, logs, aggregator, pollTestConfig())
+			orchestrator := NewTournamentsOrchestrator(persistence, nil, pr, teamsRepo, gamesRepo, logs, aggregator, stats_provider.NewRegistry(pollTestConfig()))
 			external := "12"
 			tournament := tournaments.TournamentModel{Id: 42, Provider: tournaments.TournamentProvider{ProviderName: providers.ApiBasketball, ExternalId: &external}}
 			day := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
@@ -150,7 +153,7 @@ func TestPollLog(t *testing.T) {
 				body = `{"response":[` + game + "," + second + "]}"
 				expectGameReads(teamsRepo, gamesRepo, test, failure)
 				pr.EXPECT().ListByExternalIds(providers.ApiBasketball, []string{"1", "2"})
-				persistence.EXPECT().SaveGame(gomock.Any(), providers.ApiBasketball).Return(true, nil)
+				persistence.EXPECT().SaveGame(gomock.Any(), testSource(t, providers.ApiBasketball)).Return(true, nil)
 				aggregator.EXPECT().NotifyGameImported(uint(42))
 				if test == "race read" || test == "race conflict" {
 					if test == "race conflict" {
@@ -158,7 +161,7 @@ func TestPollLog(t *testing.T) {
 					}
 					m := newSaveMocks(t, 1, false)
 					pr.EXPECT().ListByExternalIds(providers.ApiBasketball, []string{"1", "2"})
-					persistence.EXPECT().SaveGame(gomock.Any(), providers.ApiBasketball).DoAndReturn(m.service.SaveGame)
+					persistence.EXPECT().SaveGame(gomock.Any(), testSource(t, providers.ApiBasketball)).DoAndReturn(m.service.SaveGame)
 					m.games.EXPECT().CreateIfAbsent(gomock.Any()).Return(games.GameModel{}, false, nil)
 					m.games.EXPECT().GetIdentity(gomock.Any()).Return(games.GameIdentity{HomeTeamId: 99}, expected)
 				}
@@ -285,7 +288,7 @@ func TestPlayerIDDecoder(t *testing.T) {
 					continue
 				}
 				require.NoError(t, err)
-				ids, err := rosterIDs(game, mapScope(provider))
+				ids, err := rosterIDs(game, tc.provider.Source())
 				require.NoError(t, err)
 				if raw == "123" || raw == `"00123"` {
 					require.Contains(t, ids, strings.Trim(raw, `"`))
@@ -302,13 +305,6 @@ func (f pollTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(f(req)))}, nil
 }
 
-func mapScope(provider string) string {
-	if provider == providers.Infobasket {
-		return "INFOBASKET:reg"
-	}
-	return provider
-}
-
 type decoderCase struct {
 	provider                      ports.StatsProvider
 	tournament                    tournaments.TournamentModel
@@ -321,8 +317,6 @@ type decoderCase struct {
 func decoderFixture(t *testing.T, provider string) *decoderCase {
 	t.Helper()
 	tc := &decoderCase{day: time.Date(2026, 9, 7, 20, 0, 0, 0, time.UTC), gameID: `"id":391053`, empty: `{"results":0,"response":[]}`}
-	five := 5
-	tc.tournament = tournaments.TournamentModel{RegulationDuration: regulationDuration(provider, 0), OvertimeDuration: &five}
 	tc.pack = func(rows string) string { return `{"results":2,"response":[` + rows + "]}" }
 	switch provider {
 	case providers.ApiNba:
@@ -353,11 +347,14 @@ func decoderFixture(t *testing.T, provider string) *decoderCase {
 		tc.pack = func(rows string) string { return `{"status":"Ok","totalCount":2,"items":[` + rows + "]}" }
 		tc.box = readProviderData(t, "sportoteka/testdata/boxscore.json")
 	}
-	external := "12"
-	params := map[string]any{"leadHost": "Reg", "year": float64(2026)}
-	var err error
-	tc.provider, err = providers.NewProvider(provider, &external, &params, pollTestConfig(), ports.PollOptions{Manual: true, OnSkippedGame: func(_ string, _ games.GameStatEntity, _ string) { tc.warnings++ }})
+	factory, err := stats_provider.NewRegistry(pollTestConfig()).ByName(provider)
 	require.NoError(t, err)
+	external, five := "12", 5
+	tc.provider, err = factory.StatsProvider(
+		tournaments.TournamentProvider{ExternalId: &external, Params: []byte(`{"leadHost":"Reg","year":2026}`)},
+		ports.PollOptions{Manual: true, OnSkippedGame: func(_ ports.StatsSource, _ games.GameStatEntity, _ string) { tc.warnings++ }})
+	require.NoError(t, err)
+	tc.tournament = tournaments.TournamentModel{RegulationDuration: regulationDuration(0, tc.provider), OvertimeDuration: &five}
 	return tc
 }
 

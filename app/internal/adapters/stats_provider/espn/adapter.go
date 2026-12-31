@@ -81,7 +81,7 @@ func (a Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 			}
 		}
 	}
-	return calendar.Unique(entries, "ESPN_NBA", a.options), nil
+	return calendar.Unique(entries, a.source, a.options), nil
 }
 
 // EnrichGameStats проверяет протокол и сверяет итог при наличии обеих сторон.

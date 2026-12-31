@@ -1,6 +1,7 @@
 package service
 
 import (
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/adapters/tournament_poll_logs_repo"
 	"IMP/app/internal/core/tournaments"
 	"IMP/app/internal/service/providers"
@@ -31,7 +32,7 @@ func TestSportotekaRetryPeriod(t *testing.T) {
 	rec := recordWarnings(t)
 	logs := tournament_poll_logs_repo.NewMockTournamentPollLogsRepo(gomock.NewController(t))
 	logs.EXPECT().Create(gomock.Any())
-	orchestrator := TournamentsOrchestrator{pollLogRepo: logs, providersCfg: pollTestConfig()}
+	orchestrator := TournamentsOrchestrator{pollLogRepo: logs, factories: stats_provider.NewRegistry(pollTestConfig())}
 	require.NoError(t, orchestrator.ProcessTournament(tournament, from, to, nil, true))
 	warnings := rec.entries("Game skipped")
 	require.Len(t, warnings, 1)

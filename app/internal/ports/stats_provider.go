@@ -55,8 +55,8 @@ type StatsProvider interface {
 type PollOptions struct {
 	// Manual указывает на ручной запрос за выбранный период.
 	Manual bool
-	// OnSkippedDate сообщает о пропуске дня из-за ограничения API NBA.
-	OnSkippedDate func(day time.Time)
-	// OnSkippedGame принимает доступные данные игры и безопасное описание причины пропуска.
-	OnSkippedGame func(scope string, game games.GameStatEntity, reason string)
+	// OnSkippedDate сообщает о дне, который источник не может отдать, и о причине.
+	OnSkippedDate func(source StatsSource, day time.Time, reason string)
+	// OnSkippedGame принимает источник, доступные данные игры и безопасное описание причины пропуска.
+	OnSkippedGame func(source StatsSource, game games.GameStatEntity, reason string)
 }
