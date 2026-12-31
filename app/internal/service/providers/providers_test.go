@@ -1,13 +1,12 @@
 package providers
 
 import (
-	"IMP/app/internal/adapters/stats_provider"
-	"IMP/app/internal/infra/api_basketball"
-	"IMP/app/internal/infra/api_nba"
+	"IMP/app/internal/adapters/stats_provider/api_basketball"
+	"IMP/app/internal/adapters/stats_provider/api_nba"
+	"IMP/app/internal/adapters/stats_provider/espn"
+	"IMP/app/internal/adapters/stats_provider/infobasket"
+	"IMP/app/internal/adapters/stats_provider/sportoteka"
 	"IMP/app/internal/infra/config"
-	"IMP/app/internal/infra/espn"
-	"IMP/app/internal/infra/infobasket"
-	"IMP/app/internal/infra/sportoteka"
 	"IMP/app/internal/ports"
 	"IMP/app/pkg/http"
 	"strings"
@@ -161,20 +160,20 @@ func TestNewProvider(t *testing.T) {
 
 			switch tc.expectedType {
 			case "api_nba":
-				if _, ok := provider.(stats_provider.ApiNbaStatsProviderAdapter); !ok {
-					t.Fatalf("expected ApiNbaStatsProviderAdapter, got %T", provider)
+				if _, ok := provider.(api_nba.Adapter); !ok {
+					t.Fatalf("expected api_nba.Adapter, got %T", provider)
 				}
 			case "espn_nba":
-				if _, ok := provider.(stats_provider.EspnNbaStatsProviderAdapter); !ok {
-					t.Fatalf("expected EspnNbaStatsProviderAdapter, got %T", provider)
+				if _, ok := provider.(espn.Adapter); !ok {
+					t.Fatalf("expected espn.Adapter, got %T", provider)
 				}
 			case "api_basketball":
-				if _, ok := provider.(stats_provider.ApiBasketballStatsProviderAdapter); !ok {
-					t.Fatalf("expected ApiBasketballStatsProviderAdapter, got %T", provider)
+				if _, ok := provider.(api_basketball.Adapter); !ok {
+					t.Fatalf("expected api_basketball.Adapter, got %T", provider)
 				}
 			case "infobasket":
-				if _, ok := provider.(stats_provider.InfobasketStatsProviderAdapter); !ok {
-					t.Fatalf("expected InfobasketStatsProviderAdapter, got %T", provider)
+				if _, ok := provider.(infobasket.Adapter); !ok {
+					t.Fatalf("expected infobasket.Adapter, got %T", provider)
 				}
 				scoped, ok := provider.(ports.TeamIdScopeProvider)
 				if !ok {
@@ -184,8 +183,8 @@ func TestNewProvider(t *testing.T) {
 					t.Fatalf("unexpected team id scope: %s", scoped.TeamIdScope())
 				}
 			case "sportoteka":
-				if _, ok := provider.(stats_provider.SportotekaStatsProviderAdapter); !ok {
-					t.Fatalf("expected SportotekaStatsProviderAdapter, got %T", provider)
+				if _, ok := provider.(sportoteka.Adapter); !ok {
+					t.Fatalf("expected sportoteka.Adapter, got %T", provider)
 				}
 			}
 		})

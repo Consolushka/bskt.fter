@@ -427,7 +427,7 @@ func pollTestConfig() config.ProvidersConfig {
 
 func readProviderData(t *testing.T, path string) string {
 	t.Helper()
-	data, err := os.ReadFile("../infra/" + path)
+	data, err := os.ReadFile("../adapters/stats_provider/" + path)
 	require.NoError(t, err)
 	var buf bytes.Buffer
 	require.NoError(t, json.Compact(&buf, data))

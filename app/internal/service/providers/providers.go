@@ -1,15 +1,14 @@
 package providers
 
 import (
-	"IMP/app/internal/adapters/stats_provider"
+	"IMP/app/internal/adapters/stats_provider/api_basketball"
+	"IMP/app/internal/adapters/stats_provider/api_nba"
+	"IMP/app/internal/adapters/stats_provider/espn"
+	"IMP/app/internal/adapters/stats_provider/infobasket"
+	"IMP/app/internal/adapters/stats_provider/sportoteka"
 	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/players"
-	"IMP/app/internal/infra/api_basketball"
-	"IMP/app/internal/infra/api_nba"
 	"IMP/app/internal/infra/config"
-	"IMP/app/internal/infra/espn"
-	"IMP/app/internal/infra/infobasket"
-	"IMP/app/internal/infra/sportoteka"
 	"IMP/app/internal/ports"
 	"IMP/app/pkg/http"
 	"errors"
@@ -58,16 +57,16 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 			return nil, fmt.Errorf("atoi %v returned error: %w", *externalId, err)
 		}
 
-		return stats_provider.NewApiBasketballStatsProviderAdapter(
+		return api_basketball.NewAdapter(
 			api_basketball.NewClient(api_basketball.BaseURL, cfg.ApiSportApiKey, cfg.ApiBasketballRateLimit),
 			leagueId, options,
 		), nil
 	case ApiNba:
-		return stats_provider.NewApiNbaStatsProviderAdapter(
+		return api_nba.NewAdapter(
 			api_nba.NewClient(api_nba.BaseURL, cfg.ApiSportApiKey, cfg.ApiNbaRateLimit), options,
 		), nil
 	case EspnNba:
-		adapter, err := stats_provider.NewEspnNbaStatsProviderAdapter(espn.NewClient(cfg.EspnRateLimit), options)
+		adapter, err := espn.NewAdapter(espn.NewClient(cfg.EspnRateLimit), options)
 		if err != nil {
 			return nil, fmt.Errorf("espn adapter: %w", err)
 		}
@@ -91,7 +90,7 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 			return nil, errors.New("leadHost must be set")
 		}
 
-		return stats_provider.NewInfobasketStatsProviderAdapter(
+		return infobasket.NewAdapter(
 			infobasket.NewInfobasketClient(leadHost, cfg.InfobasketRateLimit),
 			intExternalId,
 			leadHost, options,
@@ -109,7 +108,7 @@ func NewProvider(providerName string, externalId *string, params *map[string]int
 			return nil, errors.New("year must be set")
 		}
 
-		return stats_provider.NewSportotekaStatsProvider(
+		return sportoteka.NewAdapter(
 			sportoteka.NewClient(cfg.SportotekaRateLimit),
 			*externalId,
 			int(year.(float64)), options,
