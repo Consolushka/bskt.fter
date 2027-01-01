@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"IMP/app/internal/adapters/aggregator"
 	"IMP/app/internal/adapters/game_transaction"
 	"IMP/app/internal/adapters/games_repo"
 	"IMP/app/internal/adapters/players_repo"
@@ -9,7 +10,6 @@ import (
 	"IMP/app/internal/adapters/tournament_poll_logs_repo"
 	"IMP/app/internal/adapters/tournaments_repo"
 	"IMP/app/internal/core/tournaments"
-	"IMP/app/internal/infra/aggregator"
 	"IMP/app/internal/infra/config"
 	"IMP/app/internal/ports"
 	"IMP/app/internal/service"
