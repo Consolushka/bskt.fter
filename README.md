@@ -91,6 +91,7 @@ Argus проверяет время начала, команды и наличи
 - `SCHEDULER_STAGGER_INTERVAL_MINUTES` - задержка между запусками разных турниров (минуты, по умолчанию `5`)
 - `ESPN_RATE_LIMIT_PER_MINUTE` - лимит запросов для ESPN (по умолчанию `60`)
 - `API_NBA_RATE_LIMIT_PER_MINUTE` - лимит запросов для API NBA (по умолчанию `10`)
+- `API_BASKETBALL_RATE_LIMIT_PER_MINUTE` - лимит запросов для API Basketball (по умолчанию `10`)
 - `INFOBASKET_RATE_LIMIT_PER_MINUTE` - лимит запросов для Infobasket (по умолчанию `25`)
 - `SPORTOTEKA_RATE_LIMIT_PER_MINUTE` - лимит запросов для Sportoteka (по умолчанию `25`)
 
