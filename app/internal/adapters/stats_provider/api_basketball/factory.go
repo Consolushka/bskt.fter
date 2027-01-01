@@ -46,5 +46,5 @@ func (f Factory) StatsProvider(settings tournaments.TournamentProvider, options 
 	if err != nil {
 		return nil, fmt.Errorf("atoi %v returned error: %w", *settings.ExternalId, err)
 	}
-	return NewAdapter(f.client(), NewEndpoints(), NewEntityTransformer(), leagueId, options), nil
+	return newAdapter(f.client(), NewEndpoints(), newEntityTransformer(), leagueId, options), nil
 }

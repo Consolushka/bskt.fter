@@ -12,13 +12,13 @@ import (
 	"time"
 )
 
-type EntityTransformer struct {
+type entityTransformer struct {
 }
 
 // MapLeaguePeriod выбирает из ответа /leagues сезон по его идентификатору и
 // возвращает плановые даты начала и конца. Чистая функция: только разбор и маппинг,
 // никаких сетевых вызовов.
-func (e *EntityTransformer) MapLeaguePeriod(resp LeaguesResponse, season string) (time.Time, time.Time, error) {
+func (e *entityTransformer) MapLeaguePeriod(resp LeaguesResponse, season string) (time.Time, time.Time, error) {
 	if len(resp.Response) == 0 {
 		return time.Time{}, time.Time{}, errors.New("empty leagues response")
 	}
@@ -43,7 +43,7 @@ func (e *EntityTransformer) MapLeaguePeriod(resp LeaguesResponse, season string)
 	return time.Time{}, time.Time{}, fmt.Errorf("season %q not found in leagues response", season)
 }
 
-func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameStatEntity {
+func (e *entityTransformer) TransformWithoutPlayers(game GameEntity) games.GameStatEntity {
 	// Провайдер даёт общий счёт за все овертаймы, поэтому отличить один от нескольких нельзя.
 	periods := 4
 	if game.Status.Short == "AOT" || game.Scores.Home.OverTime != nil || game.Scores.Away.OverTime != nil {
@@ -81,7 +81,7 @@ func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameS
 }
 
 // MapPlayerStatistics сверяет строки протокола с игрой и распределяет игроков по командам.
-func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatsResponse, game *games.GameStatEntity) error {
+func (e *entityTransformer) MapPlayerStatistics(response PlayerStatsResponse, game *games.GameStatEntity) error {
 	if len(response.Errors) > 0 {
 		return games.ProtocolError("provider rejected player statistics")
 	}
@@ -118,12 +118,12 @@ func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatsResponse, ga
 	return nil
 }
 
-// NewEntityTransformer создаёт преобразователь ответов API Basketball.
-func NewEntityTransformer() EntityTransformer {
-	return EntityTransformer{}
+// newEntityTransformer создаёт преобразователь ответов API Basketball.
+func newEntityTransformer() entityTransformer {
+	return entityTransformer{}
 }
 
-func (e *EntityTransformer) mapPlayerStatistic(player PlayerStatsEntity, playerBusinessEntity *players.PlayerStatisticEntity) error {
+func (e *entityTransformer) mapPlayerStatistic(player PlayerStatsEntity, playerBusinessEntity *players.PlayerStatisticEntity) error {
 	secondsPlayed := 0
 	if player.Minutes != "" {
 		splittedGameTime := strings.Split(player.Minutes, ":")

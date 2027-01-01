@@ -14,7 +14,7 @@ import (
 
 // TestEntityTransformer_GameDuration проверяет длительность матча NBA с учётом овертаймов.
 func TestEntityTransformer_GameDuration(t *testing.T) {
-	transformer := NewEntityTransformer()
+	transformer := newEntityTransformer()
 	overtime := 5
 	tournament := tournaments.TournamentModel{RegulationDuration: 48, OvertimeDuration: &overtime}
 	for periods, want := range map[int]int{4: 48, 5: 53, 6: 58} {
@@ -27,7 +27,7 @@ func TestEntityTransformer_GameDuration(t *testing.T) {
 }
 
 func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	inputGame := GameEntity{
 		Id:     12345,
@@ -73,7 +73,7 @@ func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
 }
 
 func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	response := PlayerStatisticResponse{
 		Response: []PlayerStatisticEntity{
@@ -144,7 +144,7 @@ func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {
 }
 
 func TestEntityTransformer_mapPlayerStatistic_Errors(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	t.Run("invalid_minutes", func(t *testing.T) {
 		player := PlayerStatisticEntity{Min: "invalid:time"}
@@ -169,6 +169,6 @@ func TestEntityTransformer_mapPlayerStatistic_Errors(t *testing.T) {
 }
 
 func TestNewEntityTransformer(t *testing.T) {
-	transformer := NewEntityTransformer()
+	transformer := newEntityTransformer()
 	assert.NotNil(t, transformer)
 }

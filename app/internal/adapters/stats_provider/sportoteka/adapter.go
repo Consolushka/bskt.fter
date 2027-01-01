@@ -12,39 +12,39 @@ import (
 	"time"
 )
 
-// Adapter получает календарь и протоколы соревнования.
-type Adapter struct {
+// adapter получает календарь и протоколы соревнования.
+type adapter struct {
 	tag         string
 	year        int
 	client      ClientInterface
 	source      Endpoints
-	transformer EntityTransformer
+	transformer entityTransformer
 	options     ports.PollOptions
 }
 
-// NewAdapter связывает клиента с соревнованием и сезоном.
-func NewAdapter(client ClientInterface, source Endpoints, transformer EntityTransformer, tag string, year int, options ports.PollOptions) Adapter {
-	return Adapter{tag: tag, year: year, client: client, source: source, transformer: transformer, options: options}
+// newAdapter связывает клиента с соревнованием и сезоном.
+func newAdapter(client ClientInterface, source Endpoints, transformer entityTransformer, tag string, year int, options ports.PollOptions) adapter {
+	return adapter{tag: tag, year: year, client: client, source: source, transformer: transformer, options: options}
 }
 
 // Source возвращает правила номеров и адреса источника.
-func (s Adapter) Source() ports.StatsSource { return s.source }
+func (s adapter) Source() ports.StatsSource { return s.source }
 
 // RegulationMinutes возвращает длину матча без овертайма, если в турнире она не указана.
-func (s Adapter) RegulationMinutes() int { return 40 }
+func (s adapter) RegulationMinutes() int { return 40 }
 
 // NeedsBio всегда отвечает «нет»: все данные игрока уже есть в протоколе.
-func (s Adapter) NeedsBio(_ players.PlayerModel) bool {
+func (s adapter) NeedsBio(_ players.PlayerModel) bool {
 	return false
 }
 
 // GetPlayerBio не делает запроса, данные игрока уже есть в протоколе.
-func (s Adapter) GetPlayerBio(string) (players.PlayerBioEntity, error) {
+func (s adapter) GetPlayerBio(string) (players.PlayerBioEntity, error) {
 	return players.PlayerBioEntity{}, nil
 }
 
 // GetGamesStatsByPeriod запрашивает по одному протоколу на каждую согласованную завершённую игру.
-func (s Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
+func (s adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
 	entries, err := s.loadCalendar(from, to)
 	if err != nil {
 		return nil, err
@@ -61,16 +61,16 @@ func (s Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 }
 
 // EnrichGameStats возвращает уже загруженный вместе с календарём протокол.
-func (s Adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
+func (s adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
 	if _, err := externalid.Numeric(game.ExternalGameId); err != nil {
 		return game, fmt.Errorf("game: %w", err)
 	}
 	return game, nil
 }
 
-var _ ports.StatsProvider = (*Adapter)(nil)
+var _ ports.StatsProvider = (*adapter)(nil)
 
-func (s Adapter) loadCalendar(from, to time.Time) ([]CalendarGameEntity, error) {
+func (s adapter) loadCalendar(from, to time.Time) ([]CalendarGameEntity, error) {
 	response, err := s.client.Calendar(s.tag, s.year, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("sportoteka calendar: %w", err)
@@ -92,7 +92,7 @@ func (s Adapter) loadCalendar(from, to time.Time) ([]CalendarGameEntity, error) 
 	return response.Items, nil
 }
 
-func (s Adapter) uniqueGames(entries []CalendarGameEntity) []CalendarGameEntity {
+func (s adapter) uniqueGames(entries []CalendarGameEntity) []CalendarGameEntity {
 	positions := make(map[calendar.GameID]int)
 	unique := make([]CalendarGameEntity, 0, len(entries))
 	conflict := make(map[calendar.GameID]bool)
@@ -157,7 +157,7 @@ func mergeValue(dst **int, value *int) bool {
 	return value == nil || **dst == *value
 }
 
-func (s Adapter) readSportGame(entry CalendarGameEntity, game *games.GameStatEntity) bool {
+func (s adapter) readSportGame(entry CalendarGameEntity, game *games.GameStatEntity) bool {
 	reject := func(reason string) bool { calendar.Skip(s.options, s.source, *game, reason); return false }
 	box, err := s.client.BoxScore(game.ExternalGameId)
 	if err != nil || box.Status != "Ok" {

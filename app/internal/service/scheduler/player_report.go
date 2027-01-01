@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"IMP/app/internal/core/players"
+	"IMP/app/internal/ports"
 	"IMP/app/internal/service"
 	"context"
 	"time"
@@ -10,8 +11,9 @@ import (
 )
 
 type playerReportWorker struct {
-	read func(context.Context) (int64, []players.Duplicate, error)
-	warn func(string, map[string]any)
+	sources ports.StatsSources
+	read    func(context.Context) (int64, []players.Duplicate, error)
+	warn    func(string, map[string]any)
 }
 
 func (w playerReportWorker) run(ctx context.Context) {
@@ -38,7 +40,7 @@ func (w playerReportWorker) check(ctx context.Context) {
 		}
 		return
 	}
-	for i, message := range service.PlayerReportMessages(day, count, pairs) {
+	for i, message := range service.PlayerReportMessages(w.sources, day, count, pairs) {
 		if i > 0 {
 			select {
 			case <-ctx.Done():

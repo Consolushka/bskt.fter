@@ -16,7 +16,6 @@ import (
 	"IMP/app/internal/infra/config"
 	"IMP/app/internal/ports"
 	"IMP/app/internal/service"
-	"IMP/app/internal/service/providers"
 	"cmp"
 	"context"
 	"fmt"
@@ -261,7 +260,7 @@ func testDefaultOvertimeCLI(t *testing.T) {
 
 	// Передаём только настройки тестовой схемы. Временный каталог исключает загрузку настроек проекта.
 	cmd := exec.CommandContext(t.Context(), binary, "-name", "CLI default", "-league-name", "CLI",
-		"-league-alias", "cli", "-provider", providers.EspnNba, "-start", "2026-01-01", "-end", "2026-01-31")
+		"-league-alias", "cli", "-provider", "ESPN_NBA", "-start", "2026-01-01", "-end", "2026-01-31")
 	cmd.Dir = dir
 	var user string
 	require.NoError(t, db.Raw("SELECT current_user").Scan(&user).Error)
@@ -374,7 +373,7 @@ func testImportRollback(t *testing.T) {
 }
 
 func testManualLinks(t *testing.T) {
-	for scope, id := range map[string]string{providers.ApiNba: "123", providers.EspnNba: "00123"} {
+	for scope, id := range map[string]string{"API_NBA": "123", "ESPN_NBA": "00123"} {
 		t.Run(scope, func(t *testing.T) {
 			f := newPostgresImport(t, 1)
 			f.tournament.Provider.ProviderName = scope
@@ -508,7 +507,7 @@ func testReportSnapshot(t *testing.T) {
 
 func testCalendarFailure(t *testing.T) {
 	f := newPostgresImport(t, 0)
-	f.tournament.Provider.ProviderName = providers.EspnNba
+	f.tournament.Provider.ProviderName = "ESPN_NBA"
 	logs := tournament_poll_logs_repo.NewGormRepo(f.db)
 	orchestrator := service.NewTournamentsOrchestrator(service.NewPersistenceService(game_transaction.NewGorm(f.db)),
 		tournaments_repo.NewGormRepo(f.db), f.repo, teams_repo.NewGormRepo(f.db), games_repo.NewGormRepo(f.db),

@@ -12,10 +12,10 @@ import (
 	"time"
 )
 
-type EntityTransformer struct {
+type entityTransformer struct {
 }
 
-func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameStatEntity {
+func (e *entityTransformer) TransformWithoutPlayers(game GameEntity) games.GameStatEntity {
 	businessEntity := games.GameStatEntity{
 		Periods: game.Periods.Total,
 		GameModel: games.GameModel{
@@ -51,7 +51,7 @@ func (e *EntityTransformer) TransformWithoutPlayers(game GameEntity) games.GameS
 }
 
 // MapPlayerStatistics сверяет строки протокола с игрой и распределяет игроков по командам.
-func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatisticResponse, game *games.GameStatEntity) error {
+func (e *entityTransformer) MapPlayerStatistics(response PlayerStatisticResponse, game *games.GameStatEntity) error {
 	if len(response.Errors) > 0 {
 		return games.ProtocolError("provider rejected player statistics")
 	}
@@ -96,9 +96,9 @@ func (e *EntityTransformer) MapPlayerStatistics(response PlayerStatisticResponse
 	return nil
 }
 
-// NewEntityTransformer создаёт преобразователь ответов API NBA.
-func NewEntityTransformer() EntityTransformer {
-	return EntityTransformer{}
+// newEntityTransformer создаёт преобразователь ответов API NBA.
+func newEntityTransformer() entityTransformer {
+	return entityTransformer{}
 }
 
 func (p PlayerStatisticEntity) validateForGame(gameID string) error {
@@ -121,7 +121,7 @@ func verifyPoints(game *games.GameStatEntity, homePoints, awayPoints int) error 
 	return nil
 }
 
-func (e *EntityTransformer) mapPlayerStatistic(player PlayerStatisticEntity, playerBusinessEntity *players.PlayerStatisticEntity) error {
+func (e *entityTransformer) mapPlayerStatistic(player PlayerStatisticEntity, playerBusinessEntity *players.PlayerStatisticEntity) error {
 	splittedGameTime := strings.Split(player.Min, ":")
 	if splittedGameTime[0] == "--" {
 		splittedGameTime[0] = "0"

@@ -1,8 +1,8 @@
 package service
 
 import (
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/core/players"
-	"IMP/app/internal/service/providers"
 	"fmt"
 	"strings"
 	"testing"
@@ -24,7 +24,7 @@ func TestPlayerReportMessages(t *testing.T) {
 		CommonTeams: []players.PlayerTeam{{Name: "Север"}, {Name: "Юг"}},
 	}
 	format := func() string {
-		messages := PlayerReportMessages(day, 1, []players.Duplicate{pair})
+		messages := PlayerReportMessages(stats_provider.NewSources(), day, 1, []players.Duplicate{pair})
 		require.Len(t, messages, 1)
 		return messages[0]
 	}
@@ -33,7 +33,7 @@ func TestPlayerReportMessages(t *testing.T) {
 	require.Contains(t, msg, "Common teams — Север, Юг\nMatched — name, birth date and typo, birth date and team")
 	require.Equal(t, 2, strings.Count(msg, "Team — Хозяева\nTournament — Кубок города\nLeague — Лига А\nLast game — 22.12.2026\nAPI key required\nhttps://v2.nba.api-sports.io/players/statistics?game=7"))
 	var out strings.Builder
-	require.NoError(t, WritePlayerPair(&out, pair))
+	require.NoError(t, WritePlayerPair(stats_provider.NewSources(), &out, pair))
 	require.Contains(t, out.String(), "Иван (И.) Петров-Б\\В")
 	pair.Second.BirthDate = day.AddDate(1, 0, 0)
 	pair.SecondGame = nil
@@ -53,11 +53,11 @@ func TestReportLongESPNLink(t *testing.T) {
 	const prefix = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event="
 	for _, length := range []int{3200, 3201, 4000} {
 		id := strings.Repeat("0", length-len(prefix)-1) + "7"
-		pair := players.Duplicate{FirstGame: &players.LastGame{Scope: providers.EspnNba, ExternalId: id}}
+		pair := players.Duplicate{FirstGame: &players.LastGame{Scope: "ESPN_NBA", ExternalId: id}}
 		var out strings.Builder
-		require.NoError(t, WritePlayerPair(&out, pair))
+		require.NoError(t, WritePlayerPair(stats_provider.NewSources(), &out, pair))
 		require.Contains(t, out.String(), prefix+id)
-		messages := PlayerReportMessages(time.Time{}, 1, []players.Duplicate{pair})
+		messages := PlayerReportMessages(stats_provider.NewSources(), time.Time{}, 1, []players.Duplicate{pair})
 		require.Len(t, messages, 1)
 		require.LessOrEqual(t, len(utf16.Encode([]rune(messages[0]))), 3500)
 		if length == 3200 {
@@ -77,7 +77,7 @@ func TestReportLength(t *testing.T) {
 		pair.CommonTeams = append(pair.CommonTeams, players.PlayerTeam{Name: strings.Repeat("🏀", 100)})
 	}
 	format := func() []string {
-		return PlayerReportMessages(time.Time{}, 1, []players.Duplicate{pair})
+		return PlayerReportMessages(stats_provider.NewSources(), time.Time{}, 1, []players.Duplicate{pair})
 	}
 	size := func(s string) int { return len(utf16.Encode([]rune(s))) }
 	pair.Second.FullName = strings.Repeat("А", 3500-size(format()[0]))
@@ -108,7 +108,7 @@ func TestLongReport(t *testing.T) {
 		want = append(want, name)
 		pair.CommonTeams = append(pair.CommonTeams, players.PlayerTeam{Name: name})
 	}
-	messages := PlayerReportMessages(day, 1, []players.Duplicate{pair})
+	messages := PlayerReportMessages(stats_provider.NewSources(), day, 1, []players.Duplicate{pair})
 	require.Greater(t, len(messages), 10)
 	for i, msg := range messages {
 		require.LessOrEqual(t, len(utf16.Encode([]rune(msg))), 3500)

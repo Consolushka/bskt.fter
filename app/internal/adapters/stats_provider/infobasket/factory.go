@@ -72,5 +72,5 @@ func (f Factory) StatsProvider(settings tournaments.TournamentProvider, options 
 	}
 	// Ограничитель создаём последним: при нулевом лимите его расчёт делит на ноль.
 	client := NewInfobasketClient(source.leadHost, f.limiter())
-	return NewAdapter(client, source, NewEntityTransformer(), compId, options), nil
+	return newAdapter(client, source, newEntityTransformer(), compId, options), nil
 }

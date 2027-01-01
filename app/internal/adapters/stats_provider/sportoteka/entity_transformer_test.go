@@ -15,7 +15,7 @@ import (
 // TestEntityTransformer_GameDuration проверяет расчёт минут по протоколу и отказ при неверном числе периодов.
 func TestEntityTransformer_GameDuration(t *testing.T) {
 	game := fixtureBoxScore(t)
-	transformer := NewEntityTransformer()
+	transformer := newEntityTransformer()
 	overtime := 5
 	tournament := tournaments.TournamentModel{RegulationDuration: 40, OvertimeDuration: &overtime}
 	for periods, want := range map[int]int{4: 40, 5: 45, 6: 50} {
@@ -38,7 +38,7 @@ func TestEntityTransformer_GameDuration(t *testing.T) {
 // TestTransformFullScore сверяет число периодов с разбивкой счёта, если она есть в протоколе.
 func TestTransformFullScore(t *testing.T) {
 	game := fixtureBoxScore(t)
-	transformer := NewEntityTransformer()
+	transformer := newEntityTransformer()
 	for _, tc := range []struct {
 		score   string
 		wantErr string
@@ -86,7 +86,7 @@ func TestCheckedSides(t *testing.T) {
 }
 
 func TestEntityTransformer_Transform(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	scheduledAt := time.Date(2026, 2, 14, 12, 30, 0, 0, time.UTC)
 	game := GameBoxScoreEntity{
@@ -215,7 +215,7 @@ func TestEntityTransformer_Transform(t *testing.T) {
 }
 
 func TestEntityTransformer_PlayerTransform(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	t.Run("success_case", func(t *testing.T) {
 		player := TeamBoxScoreStartEntity{

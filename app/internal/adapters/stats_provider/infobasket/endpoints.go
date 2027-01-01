@@ -6,6 +6,8 @@ import (
 	"IMP/app/pkg/http"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 )
 
 // Endpoints хранит адреса Infobasket без настроек доступа и сетевого клиента.
@@ -16,11 +18,11 @@ type Endpoints struct {
 
 // NewEndpoints проверяет поддомен Infobasket и приводит его к нижнему регистру.
 func NewEndpoints(leadHost string) (Endpoints, error) {
-	host, ok := externalid.InfobasketHost(leadHost)
-	if !ok {
+	// До приведения к нижнему регистру: знак кельвина (U+212A) превратился бы в обычную k и прошёл бы проверку.
+	if !dnsLabel.MatchString(leadHost) {
 		return Endpoints{}, errors.New("invalid Infobasket host")
 	}
-	return endpoints(host), nil
+	return endpoints(strings.ToLower(leadHost)), nil
 }
 
 // ScheduledGames описывает запрос календаря по номеру соревнования.
@@ -54,6 +56,8 @@ const (
 	boxScoreEndpointPattern = "/Widget/GetOnline/%v?format=json&lang=ru"
 	scheduleEndpointPattern = "/Comp/GetCalendar/?comps=%v&format=json"
 )
+
+var dnsLabel = regexp.MustCompile("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 func endpoints(leadHost string) Endpoints {
 	return Endpoints{baseUrl: "https://" + leadHost + ".infobasket.su", leadHost: leadHost}

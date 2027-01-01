@@ -5,6 +5,7 @@ import (
 	"IMP/app/internal/core/tournaments"
 	"IMP/app/internal/infra/config"
 	"IMP/app/internal/ports"
+	apphttp "IMP/app/pkg/http"
 	"io"
 	"net/http"
 	"strings"
@@ -37,12 +38,12 @@ func TestRegistryRules(t *testing.T) {
 		t.Run(scope, func(t *testing.T) {
 			valid := []string{"123"}
 			missing := []string{"", "0"}
-			invalid := []string{"abc", "-1", "+1", " 1", "1?key=test"}
+			invalid := []string{"abc", "-1", "+1", " 1", "1?key=test", "1&two"}
 			if scope == "ESPN_NBA" {
 				valid = append(valid, "00123", tooLong)
 				missing = append(missing, "000")
 			} else {
-				invalid = append(invalid, "00123", tooLong)
+				invalid = append(invalid, "00", "00123", tooLong)
 			}
 			source, err := NewSources().ByScope(scope)
 			require.NoError(t, err)
@@ -77,13 +78,15 @@ func TestRegistryRules(t *testing.T) {
 
 // TestRegistryScopes проверяет единую запись поддомена и отказ от неизвестных источников.
 func TestRegistryScopes(t *testing.T) {
-	for _, scope := range []string{"INFOBASKET:reg", "INFOBASKET:ReG", "INFOBASKET:REG"} {
+	for scope, want := range map[string]string{"INFOBASKET:reg": "INFOBASKET:reg", "INFOBASKET:ReG": "INFOBASKET:reg",
+		"INFOBASKET:REG": "INFOBASKET:reg", "INFOBASKET:ReG-1": "INFOBASKET:reg-1"} {
 		source, err := NewSources().ByScope(scope)
 		require.NoError(t, err, scope)
-		assert.Equal(t, "INFOBASKET:reg", source.Scope(), scope)
+		assert.Equal(t, want, source.Scope(), scope)
 	}
 
-	for _, scope := range []string{"", "UNKNOWN", "espn_nba", "ESPN_NBA:reg", "API_NBA:", "INFOBASKET", "INFOBASKET:",
+	for _, scope := range []string{"", " ", "UNKNOWN", "ESPN", "espn_nba", "ESPN_NBA:reg", "API_NBA:", "INFOBASKET", "INFOBASKET:",
+		"INFOBASKET: \t", "INFOBASKET:reg.test", "INFOBASKET:user@host", "INFOBASKET:\u212a",
 		"INFOBASKET:a.b", "INFOBASKET:x/y", "INFOBASKET:-reg", "INFOBASKET:reg-", "INFOBASKET:" + strings.Repeat("x", 64)} {
 		source, err := NewSources().ByScope(scope)
 		require.ErrorContains(t, err, "game statistics source", scope)
@@ -93,6 +96,27 @@ func TestRegistryScopes(t *testing.T) {
 	found, err := NewRegistry(testLimits).ByName("UNKNOWN")
 	require.EqualError(t, err, "unknown provider: UNKNOWN")
 	assert.Nil(t, found)
+}
+
+// TestRegistryEndpoints проверяет адрес протокола и необходимость ключа у каждого источника.
+func TestRegistryEndpoints(t *testing.T) {
+	for _, tc := range []struct{ scope, id, url, keyHeader string }{
+		{"ESPN_NBA", "00123", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=00123", ""},
+		{"API_NBA", "123", "https://v2.nba.api-sports.io/players/statistics?game=123", "x-rapidapi-key"},
+		{"API_BASKETBALL", "123", "https://v1.basketball.api-sports.io/games/statistics/players?id=123", "x-apisports-key"},
+		{"SPORTOTEKA", "123", "https://basket.sportoteka.org/api/abc/games/game?id=123&lang=en", ""},
+		{"INFOBASKET:ReG", "123", "https://reg.infobasket.su/Widget/GetOnline/123?format=json&lang=ru", ""},
+		{"INFOBASKET:org", "123", "https://org.infobasket.su/Widget/GetOnline/123?format=json&lang=ru", ""},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			source, err := NewSources().ByScope(tc.scope)
+			require.NoError(t, err)
+			endpoint, ok := source.GameStatsEndpoint(tc.id)
+			require.True(t, ok)
+			assert.Equal(t, apphttp.Endpoint{URL: tc.url, APIKeyHeader: tc.keyHeader}, endpoint)
+			assert.Equal(t, tc.keyHeader != "", endpoint.RequiresKey())
+		})
+	}
 }
 
 // TestRegistryProviders проверяет правила каждого провайдера после создания из настроек турнира.

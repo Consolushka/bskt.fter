@@ -1,7 +1,6 @@
 package espn
 
 import (
-	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/calendar"
@@ -16,23 +15,23 @@ import (
 	_ "time/tzdata"
 )
 
-// Adapter импортирует матчи NBA из ESPN.
-type Adapter struct {
+// adapter импортирует матчи NBA из ESPN.
+type adapter struct {
 	options           ports.PollOptions
 	client            ClientInterface
 	source            Endpoints
-	entityTransformer EntityTransformer
+	entityTransformer entityTransformer
 	location          *time.Location // America/New_York
 }
 
-// NewAdapter задаёт часовой пояс календаря ESPN.
-func NewAdapter(client ClientInterface, source Endpoints, transformer EntityTransformer, options ports.PollOptions) (Adapter, error) {
+// newAdapter задаёт часовой пояс календаря ESPN.
+func newAdapter(client ClientInterface, source Endpoints, transformer entityTransformer, options ports.PollOptions) (adapter, error) {
 	location, err := time.LoadLocation("America/New_York")
 	if err != nil {
-		return Adapter{}, fmt.Errorf("load America/New_York location: %w", err)
+		return adapter{}, fmt.Errorf("load America/New_York location: %w", err)
 	}
 
-	return Adapter{
+	return adapter{
 		options: options, client: client, source: source,
 		entityTransformer: transformer,
 		location:          location,
@@ -40,18 +39,18 @@ func NewAdapter(client ClientInterface, source Endpoints, transformer EntityTran
 }
 
 // Source возвращает правила номеров и адреса источника.
-func (a Adapter) Source() ports.StatsSource { return a.source }
+func (a adapter) Source() ports.StatsSource { return a.source }
 
 // RegulationMinutes возвращает длину матча без овертайма, если в турнире она не указана.
-func (a Adapter) RegulationMinutes() int { return 48 }
+func (a adapter) RegulationMinutes() int { return 48 }
 
 // NeedsBio просит карточку, если в протоколе нет имени или даты рождения.
-func (a Adapter) NeedsBio(player players.PlayerModel) bool {
+func (a adapter) NeedsBio(player players.PlayerModel) bool {
 	return strings.TrimSpace(player.FullName) == "" || !players.IsKnownBirthDate(player.BirthDate)
 }
 
 // GetGamesStatsByPeriod сверяет копии завершённых игр за дни по времени Нью-Йорка.
-func (a Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
+func (a adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
 	start := from.In(a.location)
 	end := to.In(a.location)
 	day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, a.location)
@@ -85,8 +84,8 @@ func (a Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 }
 
 // EnrichGameStats проверяет протокол и сверяет итог при наличии обеих сторон.
-func (a Adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
-	if ok, _ := externalid.ESPN(game.ExternalGameId); !ok {
+func (a adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
+	if ok, _ := checkID(game.ExternalGameId); !ok {
 		return game, errors.New("invalid ESPN game ID")
 	}
 
@@ -113,8 +112,8 @@ func (a Adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntit
 }
 
 // GetPlayerBio проверяет номер карточки перед чтением имени и даты рождения.
-func (a Adapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
-	if ok, _ := externalid.ESPN(id); !ok {
+func (a adapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
+	if ok, _ := checkID(id); !ok {
 		return players.PlayerBioEntity{}, errors.New("invalid ESPN player ID")
 	}
 	resp, err := a.client.Athlete(id)
@@ -133,4 +132,4 @@ func (a Adapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
 	return bio, nil
 }
 
-var _ ports.StatsProvider = (*Adapter)(nil)
+var _ ports.StatsProvider = (*adapter)(nil)

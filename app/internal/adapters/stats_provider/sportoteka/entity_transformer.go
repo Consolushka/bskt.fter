@@ -13,17 +13,17 @@ import (
 	"time"
 )
 
-// EntityTransformer преобразует протокол источника в статистику игры.
-type EntityTransformer struct {
+// entityTransformer преобразует протокол источника в статистику игры.
+type entityTransformer struct {
 }
 
-// NewEntityTransformer создаёт преобразователь протоколов.
-func NewEntityTransformer() EntityTransformer {
-	return EntityTransformer{}
+// newEntityTransformer создаёт преобразователь протоколов.
+func newEntityTransformer() entityTransformer {
+	return entityTransformer{}
 }
 
 // Transform проверяет принадлежность блоков сторонам и итоговый счёт до разбора игроков.
-func (e *EntityTransformer) Transform(game GameBoxScoreEntity) (games.GameStatEntity, error) {
+func (e *entityTransformer) Transform(game GameBoxScoreEntity) (games.GameStatEntity, error) {
 	g := game.Game
 	if err := g.checkPeriods(); err != nil {
 		return games.GameStatEntity{}, err
@@ -106,7 +106,7 @@ func (g GameBoxScoreEntity) checkedSides() ([2]*TeamBoxScoreEntity, error) {
 	return sides, nil
 }
 
-func (e *EntityTransformer) teamTransform(info TeamInfoEntity, team TeamBoxScoreEntity, opponent int) (teams.TeamStatEntity, error) {
+func (e *entityTransformer) teamTransform(info TeamInfoEntity, team TeamBoxScoreEntity, opponent int) (teams.TeamStatEntity, error) {
 	// Пустой срез означает ноль пригодных строк. При ошибке разбора число неизвестно (nil).
 	result := teams.TeamStatEntity{PlayerStats: []players.PlayerStatisticEntity{},
 		TeamModel:         teams.TeamModel{Name: info.Name, HomeTown: info.RegionName, Alias: teams.ProviderAlias(info.AbcName, info.Name)},
@@ -133,7 +133,7 @@ func (e *EntityTransformer) teamTransform(info TeamInfoEntity, team TeamBoxScore
 	return result, missing
 }
 
-func (e *EntityTransformer) playerTransform(player TeamBoxScoreStartEntity) (players.PlayerStatisticEntity, error) {
+func (e *entityTransformer) playerTransform(player TeamBoxScoreStartEntity) (players.PlayerStatisticEntity, error) {
 	var id string
 	if player.PersonId != nil {
 		id = strconv.Itoa(*player.PersonId)

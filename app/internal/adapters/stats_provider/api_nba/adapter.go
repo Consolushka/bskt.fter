@@ -14,18 +14,18 @@ import (
 	"time"
 )
 
-// Adapter получает календарь, протоколы и карточки игроков.
-type Adapter struct {
+// adapter получает календарь, протоколы и карточки игроков.
+type adapter struct {
 	client  ClientInterface
 	source  Endpoints
 	options ports.PollOptions
 	now     func() time.Time
 
-	entityTransformer EntityTransformer
+	entityTransformer entityTransformer
 }
 
 // GetPlayerBio выбирает единственную карточку с запрошенным номером.
-func (a Adapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
+func (a adapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
 	intId, err := externalid.Numeric(id)
 	if err != nil {
 		return players.PlayerBioEntity{}, fmt.Errorf("player: %w", err)
@@ -62,7 +62,7 @@ func (a Adapter) GetPlayerBio(id string) (players.PlayerBioEntity, error) {
 }
 
 // GetGamesStatsByPeriod проверяет календарь каждого дня и собирает завершённые игры без повторов.
-func (a Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
+func (a adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
 	var entries []calendar.Entry
 	now := a.now()
 	for day := from.UTC().Truncate(24 * time.Hour); !day.After(to); day = day.AddDate(0, 0, 1) {
@@ -94,7 +94,7 @@ func (a Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 }
 
 // EnrichGameStats запрашивает строки игроков и сверяет их с игрой календаря.
-func (a Adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
+func (a adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
 	gameId, err := externalid.Numeric(game.ExternalGameId)
 	if err != nil {
 		return games.GameStatEntity{}, fmt.Errorf("game: %w", err)
@@ -112,26 +112,26 @@ func (a Adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntit
 	return game, nil
 }
 
-// NewAdapter создаёт адаптер источника статистики.
-func NewAdapter(client ClientInterface, source Endpoints, transformer EntityTransformer, options ports.PollOptions) Adapter {
-	return Adapter{options: options, now: time.Now,
+// newAdapter создаёт адаптер источника статистики.
+func newAdapter(client ClientInterface, source Endpoints, transformer entityTransformer, options ports.PollOptions) adapter {
+	return adapter{options: options, now: time.Now,
 		client: client, source: source,
 		entityTransformer: transformer,
 	}
 }
 
 // Source возвращает правила номеров и адреса источника.
-func (a Adapter) Source() ports.StatsSource { return a.source }
+func (a adapter) Source() ports.StatsSource { return a.source }
 
 // RegulationMinutes возвращает длину матча без овертайма, если в турнире она не указана.
-func (a Adapter) RegulationMinutes() int { return 48 }
+func (a adapter) RegulationMinutes() int { return 48 }
 
 // NeedsBio просит карточку, если в протоколе нет имени или даты рождения.
-func (a Adapter) NeedsBio(player players.PlayerModel) bool {
+func (a adapter) NeedsBio(player players.PlayerModel) bool {
 	return strings.TrimSpace(player.FullName) == "" || !players.IsKnownBirthDate(player.BirthDate)
 }
 
-func (a Adapter) gamesForDay(day time.Time) ([]GameEntity, error) {
+func (a adapter) gamesForDay(day time.Time) ([]GameEntity, error) {
 	date := day.Format(time.DateOnly)
 	response, err := a.client.Games(0, date, "", "", "", "")
 	if err != nil {
@@ -147,4 +147,4 @@ func skipNBADate(day, to, now time.Time) bool {
 	return now.Sub(to) < 48*time.Hour && now.Sub(day) > 48*time.Hour
 }
 
-var _ ports.StatsProvider = (*Adapter)(nil)
+var _ ports.StatsProvider = (*adapter)(nil)

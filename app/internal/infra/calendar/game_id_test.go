@@ -15,21 +15,11 @@ func TestCalendarFields(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(raw), &id))
 		require.Zero(t, id)
 	}
-	for _, raw := range []string{"null", "0", "123", `"000"`, `"x"`, `"-1"`} {
-		id := EventID("42")
-		require.NoError(t, json.Unmarshal([]byte(raw), &id))
-		require.Empty(t, id)
-	}
-	type record struct {
-		Game  GameID
-		Event EventID
-	}
-	original := record{Game: 42, Event: "00123"}
-	data, err := json.Marshal(original)
+	data, err := json.Marshal(GameID(42))
 	require.NoError(t, err)
-	var parsed record
+	var parsed GameID
 	require.NoError(t, json.Unmarshal(data, &parsed))
-	require.Equal(t, original, parsed)
+	require.Equal(t, GameID(42), parsed)
 	var start GameTime
 	require.NoError(t, json.Unmarshal([]byte(`"2026-01-01T10:00:00+03:00"`), &start))
 	require.Equal(t, 7, time.Time(start).UTC().Hour())

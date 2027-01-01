@@ -1,7 +1,6 @@
 package espn
 
 import (
-	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
@@ -13,16 +12,16 @@ import (
 	"time"
 )
 
-type EntityTransformer struct{}
+type entityTransformer struct{}
 
-func NewEntityTransformer() EntityTransformer {
-	return EntityTransformer{}
+func newEntityTransformer() entityTransformer {
+	return entityTransformer{}
 }
 
 // TransformEvent превращает событие scoreboard в игру. ok == false: событие отфильтровано
 // (не завершено, предсезонка, звёздный уикенд). Ошибка — только для завершённого
 // события, которое не разбирается; вызывающий решает, что с ним делать.
-func (e EntityTransformer) TransformEvent(event EventEntity) (games.GameStatEntity, bool, error) {
+func (e entityTransformer) TransformEvent(event EventEntity) (games.GameStatEntity, bool, error) {
 	if !isImportable(event) {
 		return games.GameStatEntity{}, false, nil
 	}
@@ -50,7 +49,7 @@ func (e EntityTransformer) TransformEvent(event EventEntity) (games.GameStatEnti
 	}
 	game.GameModel.ScheduledAt = scheduledAt
 	// Без id игра прошла бы мимо обогащения и сохранилась бы без игроков — навсегда.
-	if ok, _ := externalid.ESPN(string(event.Id)); !ok {
+	if ok, _ := checkID(string(event.Id)); !ok {
 		return game, false, errors.New("event without id")
 	}
 	homeScore, err := strconv.Atoi(home.Score)
@@ -68,7 +67,7 @@ func (e EntityTransformer) TransformEvent(event EventEntity) (games.GameStatEnti
 }
 
 // MapBoxScore раскладывает игроков из summary по командам игры.
-func (e EntityTransformer) MapBoxScore(resp SummaryResponse, game *games.GameStatEntity) error {
+func (e entityTransformer) MapBoxScore(resp SummaryResponse, game *games.GameStatEntity) error {
 	if err := verifySummary(resp, *game); err != nil {
 		return err
 	}
@@ -113,7 +112,7 @@ func (e EntityTransformer) MapBoxScore(resp SummaryResponse, game *games.GameSta
 
 // VerifyTotals сверяет сумму по игрокам с итогами команды: если не сходится,
 // разбор box score нельзя сохранять — данные неполные или перепутаны.
-func (e EntityTransformer) VerifyTotals(game games.GameStatEntity) error {
+func (e entityTransformer) VerifyTotals(game games.GameStatEntity) error {
 	if err := verifyTeam(game, game.HomeTeamStat); err != nil {
 		return err
 	}
@@ -121,7 +120,7 @@ func (e EntityTransformer) VerifyTotals(game games.GameStatEntity) error {
 }
 
 // MapAthleteBio сохраняет каждое доступное поле независимо от заполнения второго.
-func (e EntityTransformer) MapAthleteBio(resp AthleteResponse) (players.PlayerBioEntity, error) {
+func (e entityTransformer) MapAthleteBio(resp AthleteResponse) (players.PlayerBioEntity, error) {
 	bio := players.PlayerBioEntity{FullName: strings.TrimSpace(resp.DisplayName)}
 	if resp.DateOfBirth == "" {
 		return bio, nil

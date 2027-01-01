@@ -48,7 +48,7 @@ func fixtureGame(t *testing.T) games.GameStatEntity {
 		if ev.Id != fixtureEventId {
 			continue
 		}
-		game, ok, err := NewEntityTransformer().TransformEvent(ev)
+		game, ok, err := newEntityTransformer().TransformEvent(ev)
 		require.NoError(t, err)
 		require.True(t, ok)
 		return game
@@ -62,7 +62,7 @@ func fixtureGameWithBoxScore(t *testing.T) games.GameStatEntity {
 	game := fixtureGame(t)
 	game.GameModel.Duration = 48
 	summary := loadFixture[SummaryResponse](t, "summary_401909888.json")
-	require.NoError(t, NewEntityTransformer().MapBoxScore(summary, &game))
+	require.NoError(t, newEntityTransformer().MapBoxScore(summary, &game))
 	return game
 }
 
@@ -80,7 +80,7 @@ func TestEntityTransformer_TransformEvent_Fixture(t *testing.T) {
 	sb := loadFixture[ScoreboardResponse](t, "scoreboard_20261028.json")
 	require.Len(t, sb.Events, 12)
 
-	tr := NewEntityTransformer()
+	tr := newEntityTransformer()
 	var target games.GameStatEntity
 	for _, ev := range sb.Events {
 		game, ok, err := tr.TransformEvent(ev)
@@ -109,7 +109,7 @@ func TestEntityTransformer_TransformEvent_SkipsPreseason(t *testing.T) {
 	sb := loadFixture[ScoreboardResponse](t, "scoreboard_20261010_preseason.json")
 	require.NotEmpty(t, sb.Events)
 	for _, ev := range sb.Events {
-		_, ok, err := NewEntityTransformer().TransformEvent(ev)
+		_, ok, err := newEntityTransformer().TransformEvent(ev)
 		require.NoError(t, err)
 		assert.False(t, ok, "event %s", ev.Id)
 	}
@@ -119,7 +119,7 @@ func TestEntityTransformer_TransformEvent_SkipsAllStar(t *testing.T) {
 	sb := loadFixture[ScoreboardResponse](t, "scoreboard_20260215_allstar.json")
 	require.NotEmpty(t, sb.Events)
 	for _, ev := range sb.Events {
-		_, ok, err := NewEntityTransformer().TransformEvent(ev)
+		_, ok, err := newEntityTransformer().TransformEvent(ev)
 		require.NoError(t, err)
 		assert.False(t, ok, "event %s", ev.Id)
 	}
@@ -129,14 +129,14 @@ func TestEntityTransformer_TransformEvent_SkipsUnfinished(t *testing.T) {
 	ev := manualEvent(seasonTypeRegular, 4)
 	ev.Competitions[0].Status.Type.Completed = false
 
-	_, ok, err := NewEntityTransformer().TransformEvent(ev)
+	_, ok, err := newEntityTransformer().TransformEvent(ev)
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
 
 func TestEntityTransformer_TransformEvent_KeepsPlayoffsAndPlayIn(t *testing.T) {
 	for _, seasonType := range []int{seasonTypePostseason, seasonTypePlayIn} {
-		_, ok, err := NewEntityTransformer().TransformEvent(manualEvent(seasonType, 4))
+		_, ok, err := newEntityTransformer().TransformEvent(manualEvent(seasonType, 4))
 		require.NoError(t, err)
 		assert.True(t, ok, "season type %d", seasonType)
 	}
@@ -146,7 +146,7 @@ func TestEntityTransformer_TransformEvent_Overtime(t *testing.T) {
 	overtime := 5
 	tournament := tournaments.TournamentModel{RegulationDuration: 48, OvertimeDuration: &overtime}
 	for period, want := range map[int]int{5: 53, 6: 58} {
-		game, ok, err := NewEntityTransformer().TransformEvent(manualEvent(seasonTypeRegular, period))
+		game, ok, err := newEntityTransformer().TransformEvent(manualEvent(seasonTypeRegular, period))
 		require.NoError(t, err)
 		require.True(t, ok)
 		assert.Zero(t, game.GameModel.Duration)
@@ -160,7 +160,7 @@ func TestEntityTransformer_TransformEvent_ParsesDateWithSeconds(t *testing.T) {
 	ev := manualEvent(seasonTypeRegular, 4)
 	ev.Date = "2026-10-29T00:00:00Z"
 
-	game, ok, err := NewEntityTransformer().TransformEvent(ev)
+	game, ok, err := newEntityTransformer().TransformEvent(ev)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC), game.GameModel.ScheduledAt)
@@ -170,7 +170,7 @@ func TestEntityTransformer_TransformEvent_ReturnsErrorOnBadScore(t *testing.T) {
 	ev := manualEvent(seasonTypeRegular, 4)
 	ev.Competitions[0].Competitors[0].Score = "x"
 
-	_, _, err := NewEntityTransformer().TransformEvent(ev)
+	_, _, err := newEntityTransformer().TransformEvent(ev)
 	require.ErrorContains(t, err, "event 1")
 }
 
@@ -178,7 +178,7 @@ func TestEntityTransformer_TransformEvent_ReturnsErrorOnBadDate(t *testing.T) {
 	ev := manualEvent(seasonTypeRegular, 4)
 	ev.Date = "yesterday"
 
-	_, _, err := NewEntityTransformer().TransformEvent(ev)
+	_, _, err := newEntityTransformer().TransformEvent(ev)
 	require.ErrorContains(t, err, "event 1")
 	require.ErrorContains(t, err, "yesterday")
 }
@@ -187,7 +187,7 @@ func TestEntityTransformer_TransformEvent_ReturnsErrorWhenHomeMissing(t *testing
 	ev := manualEvent(seasonTypeRegular, 4)
 	ev.Competitions[0].Competitors[0].HomeAway = "away"
 
-	_, _, err := NewEntityTransformer().TransformEvent(ev)
+	_, _, err := newEntityTransformer().TransformEvent(ev)
 	require.ErrorContains(t, err, "home or away competitor missing")
 }
 
@@ -225,7 +225,7 @@ func TestTransformEvent_CheckedStart(t *testing.T) {
 			event := manualEvent(seasonTypeRegular, 4)
 			event.Competitions[0].Date = tc.date
 			event.Competitions[0].TimeValid = tc.timeValid
-			game, ok, err := NewEntityTransformer().TransformEvent(event)
+			game, ok, err := newEntityTransformer().TransformEvent(event)
 			if tc.wantError == "" {
 				require.NoError(t, err)
 				require.True(t, ok)
@@ -310,7 +310,7 @@ func TestEntityTransformer_MapBoxScore_LabelsOrderIndependent(t *testing.T) {
 	stats := []string{"-5", "1", "2", "3", "4", "5", "4-8", "10", "20"}
 
 	game := manualGame()
-	require.NoError(t, NewEntityTransformer().MapBoxScore(manualSummary(labels, stats), &game))
+	require.NoError(t, newEntityTransformer().MapBoxScore(manualSummary(labels, stats), &game))
 
 	require.Len(t, game.HomeTeamStat.PlayerStats, 1)
 	s := game.HomeTeamStat.PlayerStats[0].GameTeamPlayerStatModel
@@ -330,7 +330,7 @@ func TestEntityTransformer_MapBoxScore_ReturnsErrorOnMissingLabel(t *testing.T) 
 	stats := []string{"20", "10", "5", "4", "3", "2", "1", "4-8"}
 
 	game := manualGame()
-	err := NewEntityTransformer().MapBoxScore(manualSummary(labels, stats), &game)
+	err := newEntityTransformer().MapBoxScore(manualSummary(labels, stats), &game)
 	require.ErrorContains(t, err, "+/-")
 }
 
@@ -341,7 +341,7 @@ func TestEntityTransformer_MapBoxScore_ReturnsErrorOnStatsLengthMismatch(t *test
 	home.Athletes = append(home.Athletes, AthleteStatsEntity{Stats: []string{"20", "10"}})
 
 	game := manualGame()
-	err := NewEntityTransformer().MapBoxScore(summary, &game)
+	err := newEntityTransformer().MapBoxScore(summary, &game)
 	require.ErrorContains(t, err, "stats length 2 != labels 9")
 	assert.Nil(t, game.HomeTeamStat.PlayerStats)
 }
@@ -353,7 +353,7 @@ func TestEntityTransformer_MapBoxScore_ReturnsErrorOnUnknownTeam(t *testing.T) {
 	summary.Boxscore.Players[0].Team.Id = "99"
 
 	game := manualGame()
-	err := NewEntityTransformer().MapBoxScore(summary, &game)
+	err := newEntityTransformer().MapBoxScore(summary, &game)
 	require.ErrorContains(t, err, "99")
 }
 
@@ -364,7 +364,7 @@ func TestEntityTransformer_MapBoxScore_KeepsAvailableTeam(t *testing.T) {
 	summary.Boxscore.Players = summary.Boxscore.Players[:1]
 
 	game := manualGame()
-	err := NewEntityTransformer().MapBoxScore(summary, &game)
+	err := newEntityTransformer().MapBoxScore(summary, &game)
 	require.NoError(t, err)
 	require.Len(t, game.HomeTeamStat.PlayerStats, 1)
 	assert.Nil(t, game.AwayTeamStat.PlayerStats)
@@ -372,10 +372,10 @@ func TestEntityTransformer_MapBoxScore_KeepsAvailableTeam(t *testing.T) {
 
 func TestEntityTransformer_VerifyTotals_Fixture(t *testing.T) {
 	game := fixtureGameWithBoxScore(t)
-	require.NoError(t, NewEntityTransformer().VerifyTotals(game))
+	require.NoError(t, newEntityTransformer().VerifyTotals(game))
 
 	game.GameModel.Duration = 53
-	require.ErrorContains(t, NewEntityTransformer().VerifyTotals(game), "expected 265")
+	require.ErrorContains(t, newEntityTransformer().VerifyTotals(game), "expected 265")
 }
 
 func TestEntityTransformer_VerifyTotals_ReturnsErrorOnPointsMismatch(t *testing.T) {
@@ -388,7 +388,7 @@ func TestEntityTransformer_VerifyTotals_ReturnsErrorOnPointsMismatch(t *testing.
 	}
 	game.AwayTeamStat.PlayerStats = kept
 
-	err := NewEntityTransformer().VerifyTotals(game)
+	err := newEntityTransformer().VerifyTotals(game)
 	require.ErrorContains(t, err, "GSW")
 	require.ErrorContains(t, err, "93")
 	require.ErrorContains(t, err, "119")
@@ -398,7 +398,7 @@ func TestEntityTransformer_VerifyTotals_ReturnsErrorOnMinutesOutOfTolerance(t *t
 	game := fixtureGameWithBoxScore(t)
 	game.HomeTeamStat.PlayerStats[0].GameTeamPlayerStatModel.PlayedSeconds += 20 * 60
 
-	err := NewEntityTransformer().VerifyTotals(game)
+	err := newEntityTransformer().VerifyTotals(game)
 	require.ErrorContains(t, err, "expected 240")
 }
 
@@ -407,7 +407,7 @@ func TestEntityTransformer_VerifyTotals_ReturnsErrorOnMinutesShortfall(t *testin
 	game := fixtureGameWithBoxScore(t)
 	game.HomeTeamStat.PlayerStats[0].GameTeamPlayerStatModel.PlayedSeconds -= 20 * 60
 
-	err := NewEntityTransformer().VerifyTotals(game)
+	err := newEntityTransformer().VerifyTotals(game)
 	require.ErrorContains(t, err, "expected 240")
 }
 
@@ -432,19 +432,19 @@ func TestEntityTransformer_VerifyTotals_MinutesToleranceBoundary(t *testing.T) {
 		return game
 	}
 
-	require.NoError(t, NewEntityTransformer().VerifyTotals(build(3)))
-	require.ErrorContains(t, NewEntityTransformer().VerifyTotals(build(4)), "expected 240 ± 3")
+	require.NoError(t, newEntityTransformer().VerifyTotals(build(3)))
+	require.ErrorContains(t, newEntityTransformer().VerifyTotals(build(4)), "expected 240 ± 3")
 }
 
 func TestEntityTransformer_VerifyTotals_ReturnsErrorOnNoPlayers(t *testing.T) {
 	game := fixtureGame(t)
 
-	err := NewEntityTransformer().VerifyTotals(game)
+	err := newEntityTransformer().VerifyTotals(game)
 	require.ErrorContains(t, err, "no players with stats")
 }
 
 func TestEntityTransformer_MapAthleteBio_Fixture(t *testing.T) {
-	tr := NewEntityTransformer()
+	tr := newEntityTransformer()
 
 	bio, err := tr.MapAthleteBio(loadFixture[AthleteResponse](t, "core_athlete_5175737.json"))
 	require.NoError(t, err)
@@ -475,7 +475,7 @@ func TestEntityTransformer_MapBoxScore_ErrorBranches(t *testing.T) {
 			summary := manualSummary(labels, append([]string(nil), good...))
 			tc.mutate(&summary)
 			game := manualGame()
-			require.ErrorContains(t, NewEntityTransformer().MapBoxScore(summary, &game), tc.wantErr)
+			require.ErrorContains(t, newEntityTransformer().MapBoxScore(summary, &game), tc.wantErr)
 		})
 	}
 }
@@ -486,7 +486,7 @@ func TestEntityTransformer_MapBoxScore_SkipsDidNotPlayEvenWithStats(t *testing.T
 	summary.Boxscore.Players[0].Statistics[0].Athletes[0].DidNotPlay = true
 
 	game := manualGame()
-	require.NoError(t, NewEntityTransformer().MapBoxScore(summary, &game))
+	require.NoError(t, newEntityTransformer().MapBoxScore(summary, &game))
 	assert.Equal(t, []players.PlayerStatisticEntity{}, game.HomeTeamStat.PlayerStats)
 	assert.Len(t, game.AwayTeamStat.PlayerStats, 1)
 }
@@ -496,7 +496,7 @@ func TestEntityTransformer_MapBoxScore_SkipsBenchedWithDashMinutes(t *testing.T)
 	summary := manualSummary(labels, []string{"--", "0", "0", "0", "0", "0", "0", "0-0", "0"})
 
 	game := manualGame()
-	require.NoError(t, NewEntityTransformer().MapBoxScore(summary, &game))
+	require.NoError(t, newEntityTransformer().MapBoxScore(summary, &game))
 	assert.Equal(t, []players.PlayerStatisticEntity{}, game.HomeTeamStat.PlayerStats)
 	assert.Equal(t, []players.PlayerStatisticEntity{}, game.AwayTeamStat.PlayerStats)
 }
@@ -509,7 +509,7 @@ func TestEntityTransformer_MapBoxScore_BenchedWithDashMinutesFixture(t *testing.
 	game.AwayTeamStat.GameTeamStatModel.Score = 103
 	summary := loadFixture[SummaryResponse](t, "summary_401909095.json")
 
-	transformer := NewEntityTransformer()
+	transformer := newEntityTransformer()
 	require.NoError(t, transformer.MapBoxScore(summary, &game))
 	require.NoError(t, transformer.VerifyTotals(game))
 
@@ -521,24 +521,24 @@ func TestEntityTransformer_TransformEvent_ReturnsErrorOnEmptyId(t *testing.T) {
 	event := manualEvent(seasonTypeRegular, 4)
 	event.Id = ""
 
-	_, _, err := NewEntityTransformer().TransformEvent(event)
+	_, _, err := newEntityTransformer().TransformEvent(event)
 	require.ErrorContains(t, err, "without id")
 }
 
 func TestEntityTransformer_MapAthleteBio_KeepsAvailableFieldOnEmptyName(t *testing.T) {
-	bio, err := NewEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DateOfBirth: "2002-09-30T07:00Z"})
+	bio, err := newEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DateOfBirth: "2002-09-30T07:00Z"})
 	require.NoError(t, err)
 	require.Equal(t, 2002, bio.BirthDate.Year())
 }
 
 func TestEntityTransformer_MapAthleteBio_KeepsAvailableFieldOnEmptyDate(t *testing.T) {
-	bio, err := NewEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DisplayName: "X"})
+	bio, err := newEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DisplayName: "X"})
 	require.NoError(t, err)
 	require.Equal(t, "X", bio.FullName)
 }
 
 func TestEntityTransformer_MapAthleteBio_ReturnsErrorOnInvalidDate(t *testing.T) {
-	_, err := NewEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DisplayName: "X", DateOfBirth: "not-a-date!"})
+	_, err := newEntityTransformer().MapAthleteBio(AthleteResponse{Id: "1", DisplayName: "X", DateOfBirth: "not-a-date!"})
 	require.ErrorContains(t, err, "invalid dateOfBirth")
 }
 
@@ -623,7 +623,7 @@ func TestSummaryIdentity(t *testing.T) {
 					}
 				}
 			}
-			err := NewEntityTransformer().MapBoxScore(summary, &game)
+			err := newEntityTransformer().MapBoxScore(summary, &game)
 			require.Equal(t, valid, err == nil)
 		})
 	}

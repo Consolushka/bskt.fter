@@ -21,38 +21,38 @@ import (
 	_ "time/tzdata"
 )
 
-// Adapter читает расписание и проверяет актуальные протоколы соревнования.
-type Adapter struct {
+// adapter читает расписание и проверяет актуальные протоколы соревнования.
+type adapter struct {
 	client      ClientInterface
 	source      Endpoints
-	transformer EntityTransformer
+	transformer entityTransformer
 	compId      int
 	options     ports.PollOptions
 }
 
-// NewAdapter связывает клиента с соревнованием. Поддомен для scope и кеша расписания берётся из source.
-func NewAdapter(client ClientInterface, source Endpoints, transformer EntityTransformer, compId int, options ports.PollOptions) Adapter {
-	return Adapter{client: client, source: source, transformer: transformer, compId: compId, options: options}
+// newAdapter связывает клиента с соревнованием. Поддомен для scope и кеша расписания берётся из source.
+func newAdapter(client ClientInterface, source Endpoints, transformer entityTransformer, compId int, options ports.PollOptions) adapter {
+	return adapter{client: client, source: source, transformer: transformer, compId: compId, options: options}
 }
 
 // Source возвращает правила номеров и адреса источника.
-func (i Adapter) Source() ports.StatsSource { return i.source }
+func (i adapter) Source() ports.StatsSource { return i.source }
 
 // RegulationMinutes возвращает длину матча без овертайма, если в турнире она не указана.
-func (i Adapter) RegulationMinutes() int { return 40 }
+func (i adapter) RegulationMinutes() int { return 40 }
 
 // NeedsBio всегда отвечает «нет»: все данные игрока уже есть в протоколе.
-func (i Adapter) NeedsBio(_ players.PlayerModel) bool {
+func (i adapter) NeedsBio(_ players.PlayerModel) bool {
 	return false
 }
 
 // GetPlayerBio не делает запроса, данные игрока уже есть в протоколе.
-func (i Adapter) GetPlayerBio(string) (players.PlayerBioEntity, error) {
+func (i adapter) GetPlayerBio(string) (players.PlayerBioEntity, error) {
 	return players.PlayerBioEntity{}, nil
 }
 
 // EnrichGameStats возвращает протокол, полученный при чтении расписания.
-func (i Adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
+func (i adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntity, error) {
 	if _, err := externalid.Numeric(game.ExternalGameId); err != nil {
 		return game, fmt.Errorf("game: %w", err)
 	}
@@ -60,7 +60,7 @@ func (i Adapter) EnrichGameStats(game games.GameStatEntity) (games.GameStatEntit
 }
 
 // GetGamesStatsByPeriod при ручном запуске обходит кеш. Для уточнения переносов нужен один свежий календарь на проход.
-func (i Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
+func (i adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEntity, error) {
 	fresh := sync.OnceValues(func() ([]GameScheduleDto, error) {
 		return i.client.ScheduledGames(i.compId)
 	})
@@ -103,7 +103,7 @@ func (i Adapter) GetGamesStatsByPeriod(from, to time.Time) ([]games.GameStatEnti
 	return result, nil
 }
 
-var _ ports.StatsProvider = (*Adapter)(nil)
+var _ ports.StatsProvider = (*adapter)(nil)
 
 type scheduledGame struct {
 	game    games.GameStatEntity
@@ -112,7 +112,7 @@ type scheduledGame struct {
 	dayOnly bool
 }
 
-func (i Adapter) loadSchedule(fresh func() ([]GameScheduleDto, error)) ([]GameScheduleDto, error) {
+func (i adapter) loadSchedule(fresh func() ([]GameScheduleDto, error)) ([]GameScheduleDto, error) {
 	var schedule []GameScheduleDto
 	var err error
 	if i.options.Manual {
@@ -200,7 +200,7 @@ func conflictingSchedules(copies []scheduledGame) string {
 	return "conflicting schedules: " + strings.Join(slices.Compact(dates), ", ")
 }
 
-func (i Adapter) readInfobasket(entry scheduledGame, fresh func() ([]GameScheduleDto, error)) (games.GameStatEntity, bool) {
+func (i adapter) readInfobasket(entry scheduledGame, fresh func() ([]GameScheduleDto, error)) (games.GameStatEntity, bool) {
 	game := entry.game
 	reject := func(reason string) (games.GameStatEntity, bool) {
 		calendar.Skip(i.options, i.source, game, reason)

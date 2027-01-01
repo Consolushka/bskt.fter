@@ -11,7 +11,7 @@ import (
 
 // TestEntityTransformer_GameDuration проверяет длительность матча без овертайма и с одним или двумя овертаймами.
 func TestEntityTransformer_GameDuration(t *testing.T) {
-	transformer := NewEntityTransformer()
+	transformer := newEntityTransformer()
 	game := GameBoxScoreResponse{
 		GameDate:    "14.02.2026",
 		GameTimeMsk: "21.30",
@@ -54,7 +54,7 @@ func TestCheckedSides(t *testing.T) {
 }
 
 func TestEntityTransformer_Transform(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	game := GameBoxScoreResponse{
 		GameDate:    "14.02.2026",
@@ -164,7 +164,7 @@ func TestEntityTransformer_Transform(t *testing.T) {
 }
 
 func TestEntityTransformer_Transform_InvalidGameDateTime(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	game := GameBoxScoreResponse{
 		GameDate:    "bad-date",

@@ -52,7 +52,7 @@ func TestMergeDates(t *testing.T) {
 			plan := NewMergePlan(PlayerModel{Id: 42, BirthDate: tc.keep}, PlayerModel{Id: 17, BirthDate: tc.from}, []PlayerExternalIdModel{link}, nil)
 			assert.Equal(t, tc.loss, plan.DateLoss)
 			assert.Equal(t, []LinkTransfer{{PlayerExternalIdModel: link, NextDate: tc.next, Conflict: tc.conflict}}, plan.Links)
-			confirm := SourceDateConfirmation{"INFOBASKET:ReG", "123", a}
+			confirm := SourceDateConfirmation{"INFOBASKET:reg", "123", a}
 			if tc.next == nil && !tc.loss && !tc.conflict {
 				require.NoError(t, plan.Check(nil))
 			} else {

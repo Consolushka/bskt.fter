@@ -44,6 +44,7 @@ func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 	playersRepo := players_repo.NewGormRepo(db)
 	pollLogRepo := tournament_poll_logs_repo.NewGormRepo(db)
 
+	registry := stats_provider.NewRegistry(cfg.Providers)
 	persistenceService := service.NewPersistenceService(game_transaction.NewGorm(db))
 	orchestrator := service.NewTournamentsOrchestrator(
 		persistenceService,
@@ -53,13 +54,14 @@ func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 		gamesRepo,
 		pollLogRepo,
 		aggregator.NewApiClient(cfg.Aggregator.Host, cfg.Aggregator.Token),
-		stats_provider.NewRegistry(cfg.Providers),
+		registry,
 	)
 
 	return &Scheduler{
 		report: playerReportWorker{
-			read: service.NewPlayerReport(playersRepo).Daily,
-			warn: composite_logger.Warn,
+			sources: registry,
+			read:    service.NewPlayerReport(playersRepo).Daily,
+			warn:    composite_logger.Warn,
 		},
 		pollInterval:    time.Duration(cfg.Scheduler.PollInterval) * time.Minute,
 		staggerInterval: time.Duration(cfg.Scheduler.StaggerInterval) * time.Minute,

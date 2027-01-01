@@ -1,9 +1,7 @@
 package espn
 
-import "IMP/app/internal/infra/calendar"
-
 type EventEntity struct {
-	Id           calendar.EventID    `json:"id"`
+	Id           EventID             `json:"id"`
 	Date         string              `json:"date"` // "2026-10-29T00:00Z"
 	Season       SeasonEntity        `json:"season"`
 	Competitions []CompetitionEntity `json:"competitions"`

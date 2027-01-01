@@ -4,7 +4,6 @@ import (
 	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/adapters/tournament_poll_logs_repo"
 	"IMP/app/internal/core/tournaments"
-	"IMP/app/internal/service/providers"
 	"net/http"
 	"testing"
 	"time"
@@ -19,7 +18,7 @@ func TestSportotekaRetryPeriod(t *testing.T) {
 	to := from.Add(24*time.Hour - time.Second)
 	tag := "12"
 	tournament := tournaments.TournamentModel{Provider: tournaments.TournamentProvider{
-		ProviderName: providers.Sportoteka, ExternalId: &tag, Params: []byte(`{"year":2026}`),
+		ProviderName: "SPORTOTEKA", ExternalId: &tag, Params: []byte(`{"year":2026}`),
 	}}
 	usePollTransport(t, func(r *http.Request) string {
 		require.Equal(t, "2026-06-04", r.URL.Query().Get("from"))

@@ -24,7 +24,7 @@ func TestGamesResponse_DateAndTime(t *testing.T) {
 }
 
 func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	inputGame := GameEntity{
 		Id:     454569,
@@ -72,7 +72,7 @@ func TestEntityTransformer_TransformWithoutPlayers(t *testing.T) {
 }
 
 func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	percentage := 80.0
 	response := PlayerStatsResponse{
@@ -117,12 +117,12 @@ func TestEntityTransformer_MapPlayerStatistics(t *testing.T) {
 }
 
 func TestNewEntityTransformer(t *testing.T) {
-	transformer := NewEntityTransformer()
+	transformer := newEntityTransformer()
 	assert.NotNil(t, transformer)
 }
 
 func TestEntityTransformer_MapLeaguePeriod(t *testing.T) {
-	transformer := EntityTransformer{}
+	transformer := entityTransformer{}
 
 	resp := LeaguesResponse{
 		Response: []LeagueInfoEntity{

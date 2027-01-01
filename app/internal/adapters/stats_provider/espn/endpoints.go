@@ -1,7 +1,6 @@
 package espn
 
 import (
-	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/ports"
 	"IMP/app/pkg/http"
 	"fmt"
@@ -26,7 +25,7 @@ func (e Endpoints) Scoreboard(date string) http.Endpoint {
 
 // Athlete описывает запрос карточки игрока и сохраняет ведущие нули его номера.
 func (e Endpoints) Athlete(id string) (http.Endpoint, bool) {
-	if valid, _ := externalid.ESPN(id); !valid {
+	if valid, _ := checkID(id); !valid {
 		return http.Endpoint{}, false
 	}
 	return http.Endpoint{URL: e.coreBaseUrl + "/athletes/" + id}, true
@@ -34,7 +33,7 @@ func (e Endpoints) Athlete(id string) (http.Endpoint, bool) {
 
 // GameStatsEndpoint описывает запрос протокола ESPN с исходным номером события.
 func (e Endpoints) GameStatsEndpoint(externalID string) (http.Endpoint, bool) {
-	if valid, _ := externalid.ESPN(externalID); !valid {
+	if valid, _ := checkID(externalID); !valid {
 		return http.Endpoint{}, false
 	}
 	return http.Endpoint{URL: e.siteBaseUrl + "/summary?event=" + externalID}, true
@@ -45,7 +44,7 @@ func (e Endpoints) Scope() string { return Name }
 
 // CheckID проверяет запись номера игры или игрока.
 func (e Endpoints) CheckID(id string) (bool, error) {
-	present, err := externalid.ESPN(id)
+	present, err := checkID(id)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", Name, err)
 	}

@@ -59,5 +59,5 @@ func (f Factory) StatsProvider(settings tournaments.TournamentProvider, options 
 	if params.Year == nil {
 		return nil, errors.New("year must be set")
 	}
-	return NewAdapter(f.client(), NewEndpoints(), NewEntityTransformer(), *settings.ExternalId, *params.Year, options), nil
+	return newAdapter(f.client(), NewEndpoints(), newEntityTransformer(), *settings.ExternalId, *params.Year, options), nil
 }

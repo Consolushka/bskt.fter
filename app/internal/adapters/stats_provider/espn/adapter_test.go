@@ -1,7 +1,6 @@
 package espn
 
 import (
-	"IMP/app/internal/infra/calendar"
 	"IMP/app/internal/ports"
 
 	"IMP/app/internal/core/games"
@@ -15,12 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func testAdapter(t *testing.T) (Adapter, *MockClientInterface) {
+func testAdapter(t *testing.T) (adapter, *MockClientInterface) {
 	t.Helper()
 
 	ctrl := gomock.NewController(t)
 	client := NewMockClientInterface(ctrl)
-	adapter, err := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+	adapter, err := newAdapter(client, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 	require.NoError(t, err)
 
 	return adapter, client
@@ -28,7 +27,7 @@ func testAdapter(t *testing.T) (Adapter, *MockClientInterface) {
 
 func finishedEvent(id, dateUTC, homeAbbr, awayAbbr string, homeScore, awayScore int) EventEntity {
 	return EventEntity{
-		Id:     calendar.EventID(id),
+		Id:     EventID(id),
 		Date:   dateUTC,
 		Season: SeasonEntity{Type: 2},
 		Competitions: []CompetitionEntity{{
@@ -151,7 +150,7 @@ func boxScore(homePoints1, homePoints2 int) SummaryResponse {
 func TestEspnNbaStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 	newGame := func(t *testing.T) games.GameStatEntity {
 		t.Helper()
-		game, ok, err := NewEntityTransformer().TransformEvent(finishedEvent("1001", "2026-10-29T00:00Z", "MIN", "GS", 100, 90))
+		game, ok, err := newEntityTransformer().TransformEvent(finishedEvent("1001", "2026-10-29T00:00Z", "MIN", "GS", 100, 90))
 		require.NoError(t, err)
 		require.True(t, ok)
 		game.GameModel.Duration = 48

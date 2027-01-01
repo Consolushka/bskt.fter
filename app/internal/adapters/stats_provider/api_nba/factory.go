@@ -37,5 +37,5 @@ func (f Factory) SearchFrom(from time.Time, _ bool) time.Time {
 
 // StatsProvider создаёт опрос NBA. Настройки турнира не нужны: источник отдаёт одну лигу.
 func (f Factory) StatsProvider(_ tournaments.TournamentProvider, options ports.PollOptions) (ports.StatsProvider, error) {
-	return NewAdapter(f.client(), NewEndpoints(), NewEntityTransformer(), options), nil
+	return newAdapter(f.client(), NewEndpoints(), newEntityTransformer(), options), nil
 }

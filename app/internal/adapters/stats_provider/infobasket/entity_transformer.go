@@ -11,16 +11,16 @@ import (
 	"time"
 )
 
-// EntityTransformer преобразует протокол источника в статистику игры.
-type EntityTransformer struct{}
+// entityTransformer преобразует протокол источника в статистику игры.
+type entityTransformer struct{}
 
-// NewEntityTransformer создаёт преобразователь протоколов.
-func NewEntityTransformer() EntityTransformer {
-	return EntityTransformer{}
+// newEntityTransformer создаёт преобразователь протоколов.
+func newEntityTransformer() entityTransformer {
+	return entityTransformer{}
 }
 
 // Transform сохраняет московские часы в прежнем ключе игры без сдвига часового пояса.
-func (e *EntityTransformer) Transform(game GameBoxScoreResponse) (games.GameStatEntity, error) {
+func (e *entityTransformer) Transform(game GameBoxScoreResponse) (games.GameStatEntity, error) {
 	at, err := time.Parse("02.01.2006 15.04", game.GameDate+" "+game.GameTimeMsk)
 	if err != nil || game.HasTime != nil && !*game.HasTime || game.GameTime == "--:--" {
 		return games.GameStatEntity{}, errors.New("invalid game start time")
@@ -63,7 +63,7 @@ func (g GameBoxScoreResponse) checkedSides() ([2]*TeamBoxScoreDto, error) {
 	return sides, nil
 }
 
-func (e *EntityTransformer) transformTeam(team TeamBoxScoreDto, opponentScore int) (teams.TeamStatEntity, error) {
+func (e *entityTransformer) transformTeam(team TeamBoxScoreDto, opponentScore int) (teams.TeamStatEntity, error) {
 	playerStats := make([]players.PlayerStatisticEntity, 0, len(team.Players))
 	for _, player := range team.Players {
 		if player.TeamNumber != 0 && player.TeamNumber != team.TeamNumber {

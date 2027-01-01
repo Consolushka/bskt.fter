@@ -3,6 +3,7 @@ package main
 import (
 	"IMP/app/database"
 	"IMP/app/internal/adapters/players_repo"
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/infra/config"
 	"IMP/app/internal/ports"
@@ -32,7 +33,7 @@ func main() {
 		// Закрытый канал вывода должен дать ошибку записи и код 1.
 		signal.Ignore(syscall.SIGPIPE)
 	}
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, openRepo))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, stats_provider.NewSources(), openRepo))
 }
 
 func openRepo() (repository, error) {
@@ -47,8 +48,8 @@ func openRepo() (repository, error) {
 	return players_repo.NewGormRepo(db), nil
 }
 
-func run(args []string, out, stderr io.Writer, open func() (repository, error)) int {
-	cmd := parse(args, out)
+func run(args []string, out, stderr io.Writer, sources ports.StatsSources, open func() (repository, error)) int {
+	cmd := parse(sources, args, out)
 	if cmd == nil {
 		_, _ = fmt.Fprintln(stderr, `Неверные аргументы. Используйте
 players report --stdout
@@ -84,7 +85,7 @@ players merge --keep ID --from ID [--apply [--confirm-source-date SOURCE/ID=YYYY
 
 type command func(repository) (string, error)
 
-func parse(args []string, out io.Writer) command {
+func parse(sources ports.StatsSources, args []string, out io.Writer) command {
 	if len(args) == 0 {
 		return nil
 	}
@@ -92,25 +93,25 @@ func parse(args []string, out io.Writer) command {
 	fs.SetOutput(io.Discard)
 	switch args[0] {
 	case "report":
-		return parseReport(fs, args[1:], out)
+		return parseReport(sources, fs, args[1:], out)
 	case "distinct":
 		return parseDistinct(fs, args[1:])
 	case "link":
-		return parseLink(fs, args[1:])
+		return parseLink(sources, fs, args[1:])
 	case "merge":
-		return parseMerge(fs, args[1:])
+		return parseMerge(sources, fs, args[1:])
 	}
 	return nil
 }
 
-func parseReport(fs *flag.FlagSet, args []string, out io.Writer) command {
+func parseReport(sources ports.StatsSources, fs *flag.FlagSet, args []string, out io.Writer) command {
 	stdout := fs.Bool("stdout", false, "")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || !*stdout {
 		return nil
 	}
 	return func(repo repository) (string, error) {
 		err := service.NewPlayerReport(repo).Full(context.Background(), func(pair players.Duplicate) error {
-			return service.WritePlayerPair(out, pair)
+			return service.WritePlayerPair(sources, out, pair)
 		})
 		if err != nil {
 			return "", fmt.Errorf("player report: %w", err)
@@ -133,14 +134,14 @@ func parseDistinct(fs *flag.FlagSet, args []string) command {
 	}
 }
 
-func parseLink(fs *flag.FlagSet, args []string) command {
+func parseLink(sources ports.StatsSources, fs *flag.FlagSet, args []string) command {
 	source := singleValue(fs, "scope")
 	id := singleValue(fs, "external-id")
 	player := singleValue(fs, "player")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return nil
 	}
-	scope, err := players.LinkScope(*source, *id)
+	scope, err := linkScope(sources, *source, *id)
 	local := playerID(*player)
 	if err != nil || local == 0 {
 		return nil
@@ -148,6 +149,22 @@ func parseLink(fs *flag.FlagSet, args []string) command {
 	return func(repo repository) (string, error) {
 		return "", repo.LinkExternalId(scope, *id, local)
 	}
+}
+
+// linkScope проверяет обязательный внешний номер и возвращает источник в том же виде, что при импорте.
+func linkScope(sources ports.StatsSources, scope, id string) (string, error) {
+	source, err := sources.ByScope(scope)
+	if err != nil {
+		return "", fmt.Errorf("invalid source: %w", err)
+	}
+	present, err := source.CheckID(id)
+	if err != nil {
+		return "", fmt.Errorf("invalid player ID: %w", err)
+	}
+	if !present {
+		return "", errors.New("player ID is required")
+	}
+	return source.Scope(), nil
 }
 
 // Повтор флага не должен молча менять выбранного игрока или источник.
@@ -172,14 +189,14 @@ func playerID(raw string) uint {
 	return uint(id)
 }
 
-func parseMerge(fs *flag.FlagSet, args []string) command {
+func parseMerge(sources ports.StatsSources, fs *flag.FlagSet, args []string) command {
 	keep := singleValue(fs, "keep")
 	from := singleValue(fs, "from")
 	apply := fs.Bool("apply", false, "")
 	var dates []players.SourceDateConfirmation
 	seen := make(map[string]bool)
 	fs.Func("confirm-source-date", "", func(value string) error {
-		confirmation, err := parseSourceDate(value)
+		confirmation, err := parseSourceDate(sources, value)
 		if err != nil {
 			return err
 		}
@@ -215,10 +232,10 @@ func parseMerge(fs *flag.FlagSet, args []string) command {
 	}
 }
 
-func parseSourceDate(value string) (players.SourceDateConfirmation, error) {
+func parseSourceDate(sources ports.StatsSources, value string) (players.SourceDateConfirmation, error) {
 	source, rest, _ := strings.Cut(value, "/")
 	id, rawDate, _ := strings.Cut(rest, "=")
-	scope, err := players.LinkScope(source, id)
+	scope, err := linkScope(sources, source, id)
 	if err != nil {
 		return players.SourceDateConfirmation{}, fmt.Errorf("invalid confirmation: %w", err)
 	}

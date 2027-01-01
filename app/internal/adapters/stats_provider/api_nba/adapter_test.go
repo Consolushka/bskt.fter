@@ -22,7 +22,7 @@ func TestApiNbaStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := NewMockClientInterface(ctrl)
-	adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+	adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 
 	t.Run("successfully fetches player bio", func(t *testing.T) {
 		playerId := "123"
@@ -94,7 +94,7 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		mockClient := NewMockClientInterface(ctrl)
-		adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+		adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 
 		date := time.Date(2024, 2, 14, 0, 0, 0, 0, time.UTC)
 		dateStr := "2024-02-14"
@@ -126,7 +126,7 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		mockClient := NewMockClientInterface(ctrl)
-		adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+		adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 
 		from := time.Date(2024, 2, 14, 0, 0, 0, 0, time.UTC)
 		to := time.Date(2024, 2, 15, 0, 0, 0, 0, time.UTC)
@@ -153,7 +153,7 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		mockClient := NewMockClientInterface(ctrl)
-		adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+		adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 
 		from := time.Date(2024, 2, 14, 0, 0, 0, 0, time.UTC)
 		to := time.Date(2024, 2, 15, 0, 0, 0, 0, time.UTC)
@@ -186,7 +186,7 @@ func TestApiNbaStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		mockClient := NewMockClientInterface(ctrl)
-		adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+		adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 
 		date := time.Date(2024, 2, 14, 0, 0, 0, 0, time.UTC)
 		unavailable := errors.New("api error")
@@ -206,7 +206,7 @@ func TestApiNbaStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := NewMockClientInterface(ctrl)
-	adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+	adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 
 	t.Run("rejects missing game ID", func(t *testing.T) {
 		inputGame := games.GameStatEntity{ExternalGameId: ""}
@@ -282,7 +282,7 @@ func TestNBAResults(t *testing.T) {
 	day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, tc := range []struct{ n, total int }{{0, 0}, {1, 0}, {0, 2}, {2, 1}, {2, 2}} {
 		client := NewMockClientInterface(gomock.NewController(t))
-		adapter := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+		adapter := newAdapter(client, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 		adapter.now = func() time.Time { return day.Add(48 * time.Hour) }
 		client.EXPECT().Games(0, "2026-01-01", "", "", "", "").Return(GamesResponse{Results: tc.total, Response: make([]GameEntity, tc.n)}, nil)
 		_, err := adapter.GetGamesStatsByPeriod(day, day.Add(time.Hour))
@@ -297,7 +297,7 @@ func TestNBAResults(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := NewMockClientInterface(gomock.NewController(t))
-			adapter := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+			adapter := newAdapter(client, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 			client.EXPECT().Games(0, "2026-01-01", "", "", "", "").Return(tc.response, nil)
 			games, err := adapter.GetGamesStatsByPeriod(day, day)
 			require.EqualError(t, err, "invalid games response for 2026-01-01")
@@ -305,7 +305,7 @@ func TestNBAResults(t *testing.T) {
 		})
 	}
 	var skipped []time.Time
-	adapter := NewAdapter(NewMockClientInterface(gomock.NewController(t)), NewEndpoints(), NewEntityTransformer(), ports.PollOptions{OnSkippedDate: func(source ports.StatsSource, d time.Time, reason string) {
+	adapter := newAdapter(NewMockClientInterface(gomock.NewController(t)), NewEndpoints(), newEntityTransformer(), ports.PollOptions{OnSkippedDate: func(source ports.StatsSource, d time.Time, reason string) {
 		require.Equal(t, "API_NBA", source.Scope())
 		require.Equal(t, "48-hour limit", reason)
 		skipped = append(skipped, d)
@@ -359,7 +359,7 @@ func TestNBAProtocol(t *testing.T) {
 				home.Points = 54
 			}
 			client.EXPECT().PlayersStatistics(0, 391053, 0, "").Return(response, nil)
-			adapter := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), ports.PollOptions{})
+			adapter := newAdapter(client, NewEndpoints(), newEntityTransformer(), ports.PollOptions{})
 			_, err := adapter.EnrichGameStats(game)
 			require.Equal(t, valid, err == nil)
 			if test == "short score" {

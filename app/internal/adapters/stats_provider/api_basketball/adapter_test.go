@@ -19,7 +19,7 @@ func TestApiBasketballStatsProviderAdapter_GetGamesStatsByPeriod(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := NewMockClientInterface(ctrl)
-	adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), 12, ports.PollOptions{})
+	adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), 12, ports.PollOptions{})
 
 	from := time.Date(2026, 4, 12, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 4, 12, 23, 59, 59, 0, time.UTC)
@@ -76,7 +76,7 @@ func TestApiBasketballStatsProviderAdapter_EnrichGameStats(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := NewMockClientInterface(ctrl)
-	adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), 12, ports.PollOptions{})
+	adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), 12, ports.PollOptions{})
 
 	game := games.GameStatEntity{
 		ExternalGameId:     "454569",
@@ -109,7 +109,7 @@ func TestApiBasketballStatsProviderAdapter_GetPlayerBio(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := NewMockClientInterface(ctrl)
-	adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), 12, ports.PollOptions{})
+	adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), 12, ports.PollOptions{})
 
 	mockClient.EXPECT().
 		PlayerInfo(3534).
@@ -133,7 +133,7 @@ func TestApiBasketballStatsProviderAdapter_GetTournamentPeriod(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockClient := NewMockClientInterface(ctrl)
-	adapter := NewAdapter(mockClient, NewEndpoints(), NewEntityTransformer(), 120, ports.PollOptions{})
+	adapter := newAdapter(mockClient, NewEndpoints(), newEntityTransformer(), 120, ports.PollOptions{})
 
 	t.Run("returns season period from leagues endpoint", func(t *testing.T) {
 		mockClient.EXPECT().
@@ -185,7 +185,7 @@ func TestBasketballFinalCopy(t *testing.T) {
 		t.Run(tc.first+"_"+tc.second, func(t *testing.T) {
 			client := NewMockClientInterface(gomock.NewController(t))
 			var warnings []string
-			adapter := NewAdapter(client, NewEndpoints(), NewEntityTransformer(), 12, ports.PollOptions{
+			adapter := newAdapter(client, NewEndpoints(), newEntityTransformer(), 12, ports.PollOptions{
 				OnSkippedGame: func(source ports.StatsSource, skipped games.GameStatEntity, reason string) {
 					warnings = append(warnings, source.Scope()+" "+skipped.ExternalGameId+" "+reason)
 				},
