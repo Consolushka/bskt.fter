@@ -506,6 +506,25 @@ func TestEntityTransformer_MapBoxScore_SkipsBenchedWithDashMinutes(t *testing.T)
 	}
 }
 
+// Прочерк вместо минут при ненулевых показателях — ошибка протокола: молча пропущенный игрок уже не попал бы в сохранённый матч.
+func TestEntityTransformer_MapBoxScore_RejectsDashMinutesWithStats(t *testing.T) {
+	labels := []string{"MIN", "PTS", "REB", "AST", "TO", "STL", "BLK", "FG", "+/-"}
+
+	for _, minutes := range []string{"--", "-"} {
+		for name, stats := range map[string][]string{
+			"rebounds":   {minutes, "0", "2", "0", "0", "0", "0", "0-0", "0"},
+			"missed FG":  {minutes, "0", "0", "0", "0", "0", "0", "0-1", "0"},
+			"plus-minus": {minutes, "0", "0", "0", "0", "0", "0", "0-0", "-3"},
+		} {
+			t.Run(minutes+" "+name, func(t *testing.T) {
+				game := manualGame()
+				err := newEntityTransformer().MapBoxScore(manualSummary(labels, stats), &game)
+				require.ErrorContains(t, err, `MIN "`+minutes+`"`)
+			})
+		}
+	}
+}
+
 // BOS - NYK 23.10.2026: Pacome Dadiet (5211983) пришёл с didNotPlay=false и минутами "--".
 func TestEntityTransformer_MapBoxScore_BenchedWithDashMinutesFixture(t *testing.T) {
 	game := games.GameStatEntity{HomeTeamExternalId: 2, AwayTeamExternalId: 18}

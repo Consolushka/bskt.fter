@@ -300,8 +300,9 @@ func mapPlayers(stats PlayersStatisticsEntity) ([]players.PlayerStatisticEntity,
 			return nil, fmt.Errorf("athlete %s: stats length %d != labels %d", a.Athlete.Id, len(a.Stats), len(stats.Labels))
 		}
 		// ESPN иногда отдаёт игрока со скамейки без пометки «не играл», но с минутами "--" или "-".
-		// Если у него всё же есть очки, это поймает сверка итогов команды.
-		if minutes := a.Stats[index["MIN"]]; minutes == "--" || minutes == "-" {
+		// Если хоть один показатель не нулевой, он играл: не пропускаем его, и разбор минут ниже вернёт ошибку.
+		minutes := a.Stats[index["MIN"]]
+		if (minutes == "--" || minutes == "-") && !strings.ContainsAny(strings.Join(a.Stats, ""), "123456789") {
 			continue
 		}
 		p, err := mapAthlete(index, a)
