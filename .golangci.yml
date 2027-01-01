@@ -24,6 +24,24 @@ linters:
           deny:
             - pkg: github.com/pkg/errors
               desc: use standard library errors package
+        core:
+          files: ["**/app/internal/core/**"]
+          deny:
+            - {pkg: IMP/app/internal/adapters, desc: core knows only domain models}
+            - {pkg: IMP/app/internal/infra, desc: core knows only domain models}
+            - {pkg: IMP/app/internal/ports, desc: core knows only domain models}
+            - {pkg: IMP/app/internal/service, desc: core knows only domain models}
+        # Зависимости собирает scheduler, остальной service видит только порты. Тестам нужны моки и SQLite.
+        service:
+          files: ["**/app/internal/service/**", "!**/app/internal/service/scheduler/**", "!$test"]
+          deny:
+            - {pkg: IMP/app/internal/adapters, desc: service works through ports}
+            - {pkg: IMP/app/internal/infra, desc: service works through ports}
+        providers:
+          files: ["!**/app/internal/adapters/stats_provider/**"]
+          deny:
+            # Косая черта в конце запрещает пакеты провайдеров и оставляет доступным сам реестр.
+            - {pkg: IMP/app/internal/adapters/stats_provider/, desc: get providers from the registry}
     gocyclo:
       min-complexity: 20
     govet:
