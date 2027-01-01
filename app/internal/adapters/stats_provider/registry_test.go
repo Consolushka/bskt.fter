@@ -18,13 +18,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Лимиты у всех разные, чтобы тест заметил, если провайдер получит чужой.
 var testLimits = config.ProvidersConfig{
 	ApiSportApiKey:         "test-key",
 	ApiNbaRateLimit:        10,
-	ApiBasketballRateLimit: 10,
-	InfobasketRateLimit:    10,
-	SportotekaRateLimit:    10,
-	EspnRateLimit:          10,
+	ApiBasketballRateLimit: 12,
+	InfobasketRateLimit:    20,
+	SportotekaRateLimit:    30,
+	EspnRateLimit:          60,
 }
 
 func settings(externalID, params string) tournaments.TournamentProvider {
@@ -198,32 +199,58 @@ type transportFunc func(*http.Request) (*http.Response, error)
 
 func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// TestSharedRateLimit опрашивает два турнира одновременно и проверяет, что лимит запросов у них общий.
+// TestSharedRateLimit опрашивает два турнира одновременно, каждый дважды. Проверяет, что лимит запросов у них общий,
+// а фабрика передала клиенту верные адрес, ключ и настройки турнира.
 func TestSharedRateLimit(t *testing.T) {
 	from := time.Date(1999, 6, 1, 12, 0, 0, 0, time.UTC)
 	to := time.Date(1999, 6, 3, 12, 0, 0, 0, time.UTC)
 	const apiSports = `{"errors":[],"results":0,"response":[]}`
 	for _, tc := range []struct {
-		name          string
-		first, second tournaments.TournamentProvider
-		response      string
-		requests      int
+		name           string
+		first, second  tournaments.TournamentProvider
+		response       string
+		interval       time.Duration
+		keyHeader, key string
+		requests       map[string]int
 	}{
-		{name: "ESPN_NBA", response: `{"events":[]}`, requests: 12},
-		{name: "API_NBA", response: apiSports, requests: 12},
-		{"API_BASKETBALL", settings("1", ""), settings("2", ""), apiSports, 12},
-		{"INFOBASKET", settings("1", `{"leadHost":"a"}`), settings("1", `{"leadHost":"b"}`), `[]`, 4},
-		{"SPORTOTEKA", settings("a", `{"year":1999}`), settings("b", `{"year":1999}`), `{"status":"Ok","totalCount":0,"items":[]}`, 4},
+		{name: "ESPN_NBA", response: `{"events":[]}`, interval: time.Second, requests: map[string]int{
+			"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=19990601": 4,
+			"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=19990602": 4,
+			"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=19990603": 4,
+		}},
+		{name: "API_NBA", response: apiSports, interval: 6 * time.Second, keyHeader: "x-rapidapi-key", key: "test-key", requests: map[string]int{
+			"https://v2.nba.api-sports.io/games?date=1999-06-01": 4,
+			"https://v2.nba.api-sports.io/games?date=1999-06-02": 4,
+			"https://v2.nba.api-sports.io/games?date=1999-06-03": 4,
+		}},
+		{"API_BASKETBALL", settings("1", ""), settings("2", ""), apiSports, 5 * time.Second, "x-apisports-key", "test-key", map[string]int{
+			"https://v1.basketball.api-sports.io/games?date=1999-06-01": 4,
+			"https://v1.basketball.api-sports.io/games?date=1999-06-02": 4,
+			"https://v1.basketball.api-sports.io/games?date=1999-06-03": 4,
+			"https://v1.basketball.api-sports.io/leagues?id=1":          1,
+			"https://v1.basketball.api-sports.io/leagues?id=2":          1,
+		}},
+		{"INFOBASKET", settings("1", `{"leadHost":"a"}`), settings("2", `{"leadHost":"B"}`), `[]`, 3 * time.Second, "", "", map[string]int{
+			"https://a.infobasket.su/Comp/GetCalendar/?comps=1&format=json": 2,
+			"https://b.infobasket.su/Comp/GetCalendar/?comps=2&format=json": 2,
+		}},
+		{"SPORTOTEKA", settings("a", `{"year":1999}`), settings("b", `{"year":2000}`), `{"status":"Ok","totalCount":0,"items":[]}`, 2 * time.Second, "", "", map[string]int{
+			"https://basket.sportoteka.org/api/abc/comps/calendar?tag=a&season=1999&maxResultCount=1000&from=1999-06-01&to=1999-06-03": 2,
+			"https://basket.sportoteka.org/api/abc/comps/calendar?tag=b&season=2000&maxResultCount=1000&from=1999-06-01&to=1999-06-03": 2,
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex
 			var sent []time.Time
+			requests := map[string]int{}
 			original := http.DefaultTransport
 			t.Cleanup(func() { http.DefaultTransport = original })
 			http.DefaultTransport = transportFunc(func(r *http.Request) (*http.Response, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				sent = append(sent, time.Now())
+				requests[r.URL.String()]++
+				assert.Equal(t, tc.key, r.Header.Get(tc.keyHeader))
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.response)), Request: r}, nil
 			})
 
@@ -240,6 +267,10 @@ func TestSharedRateLimit(t *testing.T) {
 							_, pollErr := provider.GetGamesStatsByPeriod(from, to)
 							errs <- pollErr
 						}
+						// Номер лиги API Basketball есть только в этом запросе. Ответ пустой, поэтому ошибка ожидаема.
+						if seasons, ok := provider.(ports.TournamentPeriodProvider); ok {
+							_, _, _ = seasons.GetTournamentPeriod("1999")
+						}
 					})
 				}
 				polls.Wait()
@@ -249,10 +280,10 @@ func TestSharedRateLimit(t *testing.T) {
 				}
 			})
 
-			require.Len(t, sent, tc.requests)
+			assert.Equal(t, tc.requests, requests)
 			for i := 1; i < len(sent); i++ {
 				// Ограничитель считает в числах с плавающей точкой, поэтому допускаем погрешность в миллисекунду.
-				assert.GreaterOrEqual(t, sent[i].Sub(sent[i-1]), 6*time.Second-time.Millisecond)
+				assert.WithinDuration(t, sent[i-1].Add(tc.interval), sent[i], time.Millisecond)
 			}
 		})
 	}
