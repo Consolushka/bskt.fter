@@ -299,9 +299,9 @@ func mapPlayers(stats PlayersStatisticsEntity) ([]players.PlayerStatisticEntity,
 		if len(a.Stats) != len(stats.Labels) {
 			return nil, fmt.Errorf("athlete %s: stats length %d != labels %d", a.Athlete.Id, len(a.Stats), len(stats.Labels))
 		}
-		// ESPN иногда отдаёт игрока со скамейки без пометки «не играл», но с минутами "--".
+		// ESPN иногда отдаёт игрока со скамейки без пометки «не играл», но с минутами "--" или "-".
 		// Если у него всё же есть очки, это поймает сверка итогов команды.
-		if a.Stats[index["MIN"]] == "--" {
+		if minutes := a.Stats[index["MIN"]]; minutes == "--" || minutes == "-" {
 			continue
 		}
 		p, err := mapAthlete(index, a)

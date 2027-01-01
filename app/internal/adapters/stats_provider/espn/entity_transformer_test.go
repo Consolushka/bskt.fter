@@ -493,12 +493,17 @@ func TestEntityTransformer_MapBoxScore_SkipsDidNotPlayEvenWithStats(t *testing.T
 
 func TestEntityTransformer_MapBoxScore_SkipsBenchedWithDashMinutes(t *testing.T) {
 	labels := []string{"MIN", "PTS", "REB", "AST", "TO", "STL", "BLK", "FG", "+/-"}
-	summary := manualSummary(labels, []string{"--", "0", "0", "0", "0", "0", "0", "0-0", "0"})
 
-	game := manualGame()
-	require.NoError(t, newEntityTransformer().MapBoxScore(summary, &game))
-	assert.Equal(t, []players.PlayerStatisticEntity{}, game.HomeTeamStat.PlayerStats)
-	assert.Equal(t, []players.PlayerStatisticEntity{}, game.AwayTeamStat.PlayerStats)
+	for _, minutes := range []string{"--", "-"} {
+		t.Run(minutes, func(t *testing.T) {
+			summary := manualSummary(labels, []string{minutes, "0", "0", "0", "0", "0", "0", "0-0", "0"})
+
+			game := manualGame()
+			require.NoError(t, newEntityTransformer().MapBoxScore(summary, &game))
+			assert.Equal(t, []players.PlayerStatisticEntity{}, game.HomeTeamStat.PlayerStats)
+			assert.Equal(t, []players.PlayerStatisticEntity{}, game.AwayTeamStat.PlayerStats)
+		})
+	}
 }
 
 // BOS - NYK 23.10.2026: Pacome Dadiet (5211983) пришёл с didNotPlay=false и минутами "--".
