@@ -2,12 +2,38 @@ package tournaments
 
 import (
 	"IMP/app/internal/core/leagues"
+	"math"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+// TestGameDuration проверяет границы длительности матча и овертайм без таймера.
+func TestGameDuration(t *testing.T) {
+	model := TournamentModel{RegulationDuration: 40}
+	duration, err := model.GameDuration(4)
+	require.NoError(t, err)
+	assert.Equal(t, 40, duration)
+	for _, invalid := range []int{-1, 0} {
+		_, err = model.GameDuration(invalid)
+		require.Error(t, err)
+	}
+	_, err = model.GameDuration(5)
+	require.ErrorContains(t, err, "untimed")
+	minutes := 3
+	model.OvertimeDuration = &minutes
+	_, err = model.GameDuration(math.MaxInt)
+	require.Error(t, err)
+	minutes = 0
+	_, err = model.GameDuration(5)
+	require.Error(t, err)
+	model.RegulationDuration = -1
+	_, err = model.GameDuration(4)
+	require.Error(t, err)
+}
 
 // TestTournamentModel_TableName tests the TableName method
 // Verify that when TableName is called while getting table name - returns "tournaments" string

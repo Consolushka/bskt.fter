@@ -18,7 +18,9 @@ type PlayerRepoSuite struct {
 }
 
 func (s *PlayerRepoSuite) SetupSuite() {
-	s.db = dbtest.Setup(s.T(), &players.PlayerModel{}, &players.GameTeamPlayerStatModel{})
+	s.db = dbtest.Setup(s.T(), &players.PlayerModel{}, &players.GameTeamPlayerStatModel{}, &players.PlayerExternalIdModel{})
+	s.Require().NoError(s.db.Exec("CREATE UNIQUE INDEX player_key ON players(full_name,birth_date_at)").Error)
+	s.Require().NoError(s.db.Exec("CREATE UNIQUE INDEX stat_key ON game_team_player_stats(game_id,team_id,player_id)").Error)
 }
 
 func (s *PlayerRepoSuite) SetupTest() {
@@ -30,85 +32,55 @@ func (s *PlayerRepoSuite) TearDownTest() {
 	s.tx.Rollback()
 }
 
-func (s *PlayerRepoSuite) TestFirstOrCreate_FindExisting() {
-	birthDate := time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC)
-	p1 := players.PlayerModel{FullName: "LeBron James", BirthDate: birthDate}
-	p2 := players.PlayerModel{FullName: "Kevin Durant", BirthDate: birthDate}
-	s.tx.Create(&p1)
-	s.tx.Create(&p2)
-
-	input := players.PlayerModel{FullName: "LeBron James", BirthDate: birthDate}
-	res, err := s.repo.FirstOrCreate(input)
-
+// TestListByNameAndDay проверяет старые строки со временем и занятые неизвестные даты.
+func (s *PlayerRepoSuite) TestListByNameAndDay() {
+	day := time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, date := range []time.Time{day, day.Add(time.Hour), day.Add(24 * time.Hour), time.Time{}.Add(time.Hour)} {
+		s.Require().NoError(s.tx.Create(&players.PlayerModel{FullName: "John Doe", BirthDate: date}).Error)
+	}
+	rows, err := s.repo.ListByNameAndDay("John Doe", day.Add(time.Hour))
 	s.Require().NoError(err)
-	s.Equal(p1.Id, res.Id)
-
-	var count int64
-	s.tx.Model(&players.PlayerModel{}).Count(&count)
-	s.Equal(int64(2), count)
+	s.Len(rows, 2)
+	rows, err = s.repo.ListByNameAndDay("John Doe", time.Time{})
+	s.Require().NoError(err)
+	s.Len(rows, 1)
 }
 
-func (s *PlayerRepoSuite) TestFirstOrCreate_CreateNew() {
-	birthDate := time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC)
-	s.tx.Create(&players.PlayerModel{FullName: "LeBron James", BirthDate: birthDate})
-
-	input := players.PlayerModel{FullName: "Stephen Curry", BirthDate: birthDate}
-	res, err := s.repo.FirstOrCreate(input)
-
+// TestLinks проверяет два источника, порядок блокировки и конфликты записей.
+func (s *PlayerRepoSuite) TestLinks() {
+	first, created, err := s.repo.CreateIfAbsent(players.PlayerModel{FullName: "John Doe"})
 	s.Require().NoError(err)
-	s.NotZero(res.Id)
-	s.Equal("Stephen Curry", res.FullName)
-
-	var count int64
-	s.tx.Model(&players.PlayerModel{}).Count(&count)
-	s.Equal(int64(2), count)
-}
-
-func (s *PlayerRepoSuite) TestListByFullName() {
-	s.tx.Create(&players.PlayerModel{FullName: "John Doe"})
-	s.tx.Create(&players.PlayerModel{FullName: "John Doe"}) // Same name, different ID
-	s.tx.Create(&players.PlayerModel{FullName: "Jane Doe"})
-
-	res, err := s.repo.ListByFullName("John Doe")
-
+	s.True(created)
+	_, created, err = s.repo.CreateIfAbsent(players.PlayerModel{FullName: "John Doe"})
 	s.Require().NoError(err)
-	s.Len(res, 2)
-	s.Equal("John Doe", res[0].FullName)
-	s.Equal("John Doe", res[1].FullName)
-}
-
-func (s *PlayerRepoSuite) TestFirstOrCreateStat_FindExisting() {
-	stat1 := players.GameTeamPlayerStatModel{GameId: 1, TeamId: 10, PlayerId: 100, PlsMin: 5}
-	stat2 := players.GameTeamPlayerStatModel{GameId: 1, TeamId: 10, PlayerId: 101, PlsMin: -2}
-	s.tx.Create(&stat1)
-	s.tx.Create(&stat2)
-
-	input := players.GameTeamPlayerStatModel{GameId: 1, TeamId: 10, PlayerId: 100, PlsMin: 10}
-	res, err := s.repo.FirstOrCreateStat(input)
-
+	s.False(created)
+	second, created, err := s.repo.CreateIfAbsent(players.PlayerModel{FullName: "John Doe", BirthDate: time.Now()})
 	s.Require().NoError(err)
-	s.Equal(stat1.Id, res.Id)
-	s.Equal(int8(5), res.PlsMin, "Should return existing value")
-
-	var count int64
-	s.tx.Model(&players.GameTeamPlayerStatModel{}).Count(&count)
-	s.Equal(int64(2), count)
-}
-
-func (s *PlayerRepoSuite) TestFirstOrCreateStat_CreateNew() {
-	stat1 := players.GameTeamPlayerStatModel{GameId: 1, TeamId: 10, PlayerId: 100, PlsMin: 5}
-	s.tx.Create(&stat1)
-
-	input := players.GameTeamPlayerStatModel{GameId: 2, TeamId: 10, PlayerId: 100, PlsMin: 8}
-	res, err := s.repo.FirstOrCreateStat(input)
-
+	s.True(created)
+	s.Zero(second.BirthDate.Hour())
+	ids := []uint{second.Id, first.Id}
+	locked, err := s.repo.LockByIds(ids)
 	s.Require().NoError(err)
-	s.NotZero(res.Id)
-	s.Equal(int8(8), res.PlsMin)
-
-	var count int64
-	s.tx.Model(&players.GameTeamPlayerStatModel{}).Count(&count)
-	s.Equal(int64(2), count)
+	s.Require().Len(locked, 2)
+	s.Equal(first.Id, locked[0].Id)
+	for scope, id := range map[string]uint{"INFOBASKET:org": first.Id, "INFOBASKET:reg": second.Id} {
+		ok, linkErr := s.repo.LinkIfAbsent(scope, "7", id)
+		s.Require().NoError(linkErr)
+		s.True(ok)
+		ok, linkErr = s.repo.LinkIfAbsent(scope, "7", 100)
+		s.Require().NoError(linkErr)
+		s.False(ok)
+		found, findErr := s.repo.ListByExternalIds(scope, []string{"7", "8"})
+		s.Require().NoError(findErr)
+		s.Len(found, 1)
+		s.Equal(id, found["7"].Id)
+	}
+	links, err := s.repo.ListLinks(ids)
+	s.Require().NoError(err)
+	s.Len(links, 2)
+	stat := players.GameTeamPlayerStatModel{GameId: 1, TeamId: 2, PlayerId: first.Id}
+	s.Require().NoError(s.repo.CreateStat(stat))
+	s.Require().Error(s.repo.CreateStat(stat))
 }
 
 func TestPlayerRepoSuite(t *testing.T) {

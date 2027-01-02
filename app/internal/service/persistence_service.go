@@ -2,158 +2,117 @@ package service
 
 import (
 	"IMP/app/internal/core/games"
-	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
 	"IMP/app/internal/ports"
+	"errors"
 	"fmt"
-	"reflect"
-
-	compositelogger "github.com/Consolushka/golang.composite_logger/pkg"
 )
 
+// PersistenceServiceInterface сохраняет полный протокол одной игры.
 type PersistenceServiceInterface interface {
-	SaveGame(game games.GameStatEntity) error
+	// SaveGame возвращает true только после фиксации новой игры.
+	SaveGame(game games.GameStatEntity, source ports.StatsSource) (bool, error)
 }
 
-type PersistenceService struct {
-	gamesRepo   ports.GamesRepo
-	teamsRepo   ports.TeamsRepo
-	playersRepo ports.PlayersRepo
+// PersistenceService сохраняет игру и все её строки в одной транзакции.
+type PersistenceService struct{ tx ports.GameTransaction }
+
+// NewPersistenceService принимает способ выполнения одной транзакции на игру.
+func NewPersistenceService(tx ports.GameTransaction) *PersistenceService {
+	return &PersistenceService{tx: tx}
 }
 
-func NewPersistenceService(gamesRepo ports.GamesRepo, teamsRepo ports.TeamsRepo, playersRepo ports.PlayersRepo) *PersistenceService {
-	return &PersistenceService{
-		gamesRepo:   gamesRepo,
-		teamsRepo:   teamsRepo,
-		playersRepo: playersRepo,
+// SaveGame повторяет запись один раз, если другой импорт первым создал игрока или привязку.
+func (s PersistenceService) SaveGame(game games.GameStatEntity, source ports.StatsSource) (bool, error) {
+	home, away := game.HomeTeamStat.TeamModel.Id, game.AwayTeamStat.TeamModel.Id
+	if home == 0 || away == 0 || home == away {
+		return false, errors.New("two distinct resolved teams required")
 	}
+	if err := validateGame(game, source); err != nil {
+		return false, err
+	}
+	ids, err := rosterIDs(game, source)
+	if err != nil {
+		return false, err
+	}
+
+	created, err := s.saveGameOnce(game, source, ids)
+	if errors.Is(err, errPlayerRace) {
+		return s.saveGameOnce(game, source, ids)
+	}
+	return created, err
 }
 
-func (s PersistenceService) SaveGame(game games.GameStatEntity) error {
-	// Команды находит процессор ещё до сохранения. Проверяем до создания игры:
-	// иначе игра осталась бы без статистики, и следующий опрос счёл бы её записанной.
-	for _, team := range []teams.TeamModel{game.HomeTeamStat.TeamModel, game.AwayTeamStat.TeamModel} {
-		if team.Id == 0 {
-			return fmt.Errorf("team %q is not resolved before saving the game", team.Name)
+var _ PersistenceServiceInterface = (*PersistenceService)(nil)
+
+var errReadSavedGame = errors.New("read saved game")
+
+func (s PersistenceService) saveGameOnce(game games.GameStatEntity, source ports.StatsSource, ids []string) (bool, error) {
+	var created bool
+	err := s.tx.Within(func(gr ports.GamesRepo, tr ports.TeamsRepo, pr ports.PlayersRepo) error {
+		saved, inserted, insertErr := gr.CreateIfAbsent(game.GameModel)
+		if insertErr != nil {
+			return fmt.Errorf("create game: %w", insertErr)
 		}
-	}
-
-	isExists, err := s.gamesRepo.Exists(game.GameModel)
-
+		if !inserted {
+			identity, readErr := gr.GetIdentity(game.GameModel)
+			if readErr != nil {
+				return fmt.Errorf("%w: %w", errReadSavedGame, readErr)
+			}
+			return identity.Check(game, source.Scope())
+		}
+		record := games.GameSource{GameId: saved.Id, TournamentId: saved.TournamentId, Scope: source.Scope(), ExternalId: game.ExternalGameId}
+		if sourceErr := gr.CreateSource(record); sourceErr != nil {
+			return fmt.Errorf("create game source: %w", sourceErr)
+		}
+		for i, side := range []teams.TeamStatEntity{game.HomeTeamStat, game.AwayTeamStat} {
+			stat := side.GameTeamStatModel
+			stat.GameId, stat.TeamId, stat.IsHome = saved.Id, side.TeamModel.Id, i == 0
+			if statErr := tr.CreateStats(stat); statErr != nil {
+				return fmt.Errorf("create team stats: %w", statErr)
+			}
+		}
+		created = true
+		return savePlayers(pr, game, saved.Id, source, ids)
+	})
 	if err != nil {
-
-		return fmt.Errorf("exists with %v from %s returned error: %w", game.GameModel, reflect.TypeOf(s.gamesRepo), err)
-
+		return false, fmt.Errorf("save game %s: %w", game.ExternalGameId, err)
 	}
+	return created, nil
+}
 
-	if isExists {
-
-		return nil
-
+func validateGame(game games.GameStatEntity, source ports.StatsSource) error {
+	if game.GameModel.ScheduledAt.IsZero() {
+		return errors.New("missing game start time")
 	}
-
-	game.GameModel, err = s.gamesRepo.FirstOrCreate(game.GameModel)
-
-	if err != nil {
-
-		return fmt.Errorf("FirstOrCreate with %v from %s returned error: %w", game.GameModel, reflect.TypeOf(s.gamesRepo), err)
-
+	if ok, err := source.CheckID(game.ExternalGameId); err != nil || !ok {
+		return errors.New("invalid game ID or source")
 	}
-	game.HomeTeamStat.GameTeamStatModel.GameId = game.GameModel.Id
-	game.AwayTeamStat.GameTeamStatModel.GameId = game.GameModel.Id
-	game.HomeTeamStat.GameTeamStatModel.IsHome = true
-	game.AwayTeamStat.GameTeamStatModel.IsHome = false
-	game.HomeTeamStat.GameTeamStatModel.TeamId = game.HomeTeamStat.TeamModel.Id
-	game.AwayTeamStat.GameTeamStatModel.TeamId = game.AwayTeamStat.TeamModel.Id
-
-	err = s.saveTeamStatModel(&game.HomeTeamStat)
-	if err != nil {
-		return err
-	}
-
-	err = s.saveTeamStatModel(&game.AwayTeamStat)
-	if err != nil {
-		return err
-	}
-
-	for _, playerStats := range game.HomeTeamStat.PlayerStats {
-		err = s.savePlayerModel(&playerStats)
-		if err != nil {
-			compositelogger.Warn("savePlayerModel returned error", map[string]interface{}{
-				"playerStats": playerStats,
-				"error":       err,
-			})
-			continue
-		}
-
-		err = s.savePlayerStatModel(&playerStats)
-		if err != nil {
-			compositelogger.Warn("savePlayerStatModel returned error", map[string]interface{}{
-				"playerStats": playerStats,
-				"error":       err,
-			})
-			continue
-		}
-	}
-
-	for _, playerStats := range game.AwayTeamStat.PlayerStats {
-		err = s.savePlayerModel(&playerStats)
-		if err != nil {
-			compositelogger.Warn("savePlayerModel returned error", map[string]interface{}{
-				"playerStats": playerStats,
-				"error":       err,
-			})
-			continue
-		}
-
-		err = s.savePlayerStatModel(&playerStats)
-		if err != nil {
-			compositelogger.Warn("savePlayerStatModel returned error", map[string]interface{}{
-				"playerStats": playerStats,
-				"error":       err,
-			})
-			continue
-		}
-	}
-
 	return nil
 }
 
-func (s PersistenceService) saveTeamStatModel(entity *teams.TeamStatEntity) error {
-	var err error
-
-	entity.GameTeamStatModel, err = s.teamsRepo.FirstOrCreateStats(entity.GameTeamStatModel)
-	if err != nil {
-		return fmt.Errorf("FirstOrCreateStats with %v from %s returned error: %w", entity.GameTeamStatModel, reflect.TypeOf(s.teamsRepo), err)
+func rosterIDs(game games.GameStatEntity, source ports.StatsSource) ([]string, error) {
+	var ids []string
+	seen := make(map[string]bool)
+	for _, side := range []teams.TeamStatEntity{game.HomeTeamStat, game.AwayTeamStat} {
+		if len(side.PlayerStats) == 0 {
+			return nil, errors.New("missing player statistics")
+		}
+		for _, row := range side.PlayerStats {
+			id := row.PlayerExternalId
+			present, err := source.CheckID(id)
+			if err != nil {
+				return nil, fmt.Errorf("invalid player ID: %w", err)
+			}
+			if !present {
+				continue
+			}
+			if seen[id] {
+				return nil, fmt.Errorf("duplicate player ID %s", id)
+			}
+			seen[id] = true
+			ids = append(ids, id)
+		}
 	}
-
-	for index := range entity.PlayerStats {
-		entity.PlayerStats[index].GameTeamPlayerStatModel.GameId = entity.GameTeamStatModel.GameId
-		entity.PlayerStats[index].GameTeamPlayerStatModel.TeamId = entity.GameTeamStatModel.TeamId
-	}
-
-	return nil
-}
-
-func (s PersistenceService) savePlayerModel(entity *players.PlayerStatisticEntity) error {
-	var err error
-
-	entity.PlayerModel, err = s.playersRepo.FirstOrCreate(entity.PlayerModel)
-	if err != nil {
-		return fmt.Errorf("FirstOrCreate with %v from %s returned error: %w", entity.PlayerModel, reflect.TypeOf(s.playersRepo), err)
-	}
-	entity.GameTeamPlayerStatModel.PlayerId = entity.PlayerModel.Id
-
-	return nil
-}
-
-func (s PersistenceService) savePlayerStatModel(entity *players.PlayerStatisticEntity) error {
-	var err error
-
-	entity.GameTeamPlayerStatModel, err = s.playersRepo.FirstOrCreateStat(entity.GameTeamPlayerStatModel)
-	if err != nil {
-		return fmt.Errorf("FirstOrCreateStat with %v from %s returned error: %w", entity.GameTeamPlayerStatModel, reflect.TypeOf(s.playersRepo), err)
-	}
-
-	return nil
+	return ids, nil
 }

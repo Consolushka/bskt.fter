@@ -1,0 +1,10 @@
+{
+  "get": "games",
+  "parameters": {"id": "391053"},
+  "errors": [],
+  "results": 2,
+  "response": [
+    {"game":{"id":391053},"team":{"id":813},"player":{"id":1,"name":"Player One"},"type":"starters","minutes":"27:35","points":80},
+    {"game":{"id":391053},"team":{"id":814},"player":{"id":2,"name":"Player Two"},"type":"starters","minutes":"30:10","points":75}
+  ]
+}

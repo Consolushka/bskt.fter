@@ -7,23 +7,29 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"reflect"
+	"net/url"
+	"strconv"
+	"time"
 )
 
+// Get выполняет GET-запрос и читает JSON-ответ в пределах 30 секунд.
 func Get[T any](url string, headers *map[string]string) (T, error) {
-	return GetWithContext[T](context.Background(), url, headers)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return GetWithContext[T](ctx, url, headers)
 }
 
-func GetWithContext[T any](ctx context.Context, url string, headers *map[string]string) (T, error) {
+// GetWithContext выполняет GET-запрос и читает JSON-ответ, соблюдая срок и отмену вызывающего кода.
+func GetWithContext[T any](ctx context.Context, rawURL string, headers *map[string]string) (T, error) {
 	var result T
 
 	if ctx == nil {
-		return result, errors.New("nil context")
+		return result, requestError(nil, "create request", "nil context", 0, nil)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return result, fmt.Errorf("http.NewRequest with %s, %s, nil returned error: %w", "GET", url, err)
+		return result, requestError(nil, "create request", "invalid URL", 0, nil)
 	}
 
 	if headers != nil {
@@ -34,24 +40,47 @@ func GetWithContext[T any](ctx context.Context, url string, headers *map[string]
 
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return result, fmt.Errorf("http.DefaultClient.Do with %v returned error: %w", req, err)
+		status := 0
+		if res != nil {
+			status = res.StatusCode
+		}
+		return result, requestError(req.URL, "send request", "transport failure", status, err)
 	}
 	defer func() {
 		_ = res.Body.Close()
 	}()
 
+	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
+		return result, requestError(req.URL, "check response", "unexpected status", res.StatusCode, nil)
+	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		return result, fmt.Errorf("io.ReadAll with %s returned error: %w", url, err)
-	}
-	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
-		return result, fmt.Errorf("http request to %s returned status %d: %s", url, res.StatusCode, string(body))
+		return result, requestError(req.URL, "read response", "read failure", res.StatusCode, err)
 	}
 
-	err = json.Unmarshal(body, &result)
-	if err != nil {
-		return result, fmt.Errorf("json.Unmarshal with %v, %v returned error: %w", string(body), reflect.TypeOf(result), err)
+	if err := json.Unmarshal(body, &result); err != nil {
+		return result, requestError(req.URL, "decode JSON", "invalid JSON response", res.StatusCode, err)
 	}
 
 	return result, nil
+}
+
+func requestError(target *url.URL, stage, category string, status int, cause error) error {
+	message := http.MethodGet
+	if target != nil && (target.Scheme == "http" || target.Scheme == "https") && target.Hostname() != "" {
+		message += " " + strconv.Quote(target.Host+target.EscapedPath())
+	}
+	message += ": " + stage
+	if status != 0 {
+		message += fmt.Sprintf(" (HTTP status %d)", status)
+	}
+	// Ошибки транспорта и декодирования могут содержать данные запроса или ответа.
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded):
+		return fmt.Errorf("%s: %w", message, context.DeadlineExceeded)
+	case errors.Is(cause, context.Canceled):
+		return fmt.Errorf("%s: %w", message, context.Canceled)
+	default:
+		return errors.New(message + ": " + category)
+	}
 }

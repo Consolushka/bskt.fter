@@ -3,10 +3,7 @@ package service
 import (
 	"IMP/app/internal/core/tournament_poll_logs"
 	"IMP/app/internal/core/tournaments"
-	"IMP/app/internal/infra/config"
 	"IMP/app/internal/ports"
-	"IMP/app/internal/service/providers"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"sort"
@@ -24,7 +21,7 @@ type TournamentsOrchestrator struct {
 	gamesRepo          ports.GamesRepo
 	pollLogRepo        ports.TournamentPollLogsRepo
 	aggregator         ports.Aggregator
-	providersCfg       config.ProvidersConfig
+	factories          ports.StatsFactories
 }
 
 func NewTournamentsOrchestrator(
@@ -35,7 +32,7 @@ func NewTournamentsOrchestrator(
 	gamesRepo ports.GamesRepo,
 	pollLogRepo ports.TournamentPollLogsRepo,
 	aggregator ports.Aggregator,
-	providersCfg config.ProvidersConfig,
+	factories ports.StatsFactories,
 ) *TournamentsOrchestrator {
 	return &TournamentsOrchestrator{
 		persistenceService: persistenceService,
@@ -45,7 +42,7 @@ func NewTournamentsOrchestrator(
 		gamesRepo:          gamesRepo,
 		pollLogRepo:        pollLogRepo,
 		aggregator:         aggregator,
-		providersCfg:       providersCfg,
+		factories:          factories,
 	}
 }
 
@@ -63,30 +60,23 @@ func (t TournamentsOrchestrator) ProcessAll(from, to time.Time) error {
 	return nil
 }
 
-// ProcessTournament
-// Processes a single tournament for a given period and records the result in poll logs
-func (t TournamentsOrchestrator) ProcessTournament(tournament tournaments.TournamentModel, from, to time.Time, nextPollAt *time.Time) error {
+// ProcessTournament записывает результат опроса. Для ручного запуска передайте manual=true,
+// даже если время следующего опроса не задано и у плановой проверки.
+func (t TournamentsOrchestrator) ProcessTournament(tournament tournaments.TournamentModel, from, to time.Time, nextPollAt *time.Time, manual bool) error {
 	pollStartAt := time.Now()
 
-	var params *map[string]interface{}
-	if len(tournament.Provider.Params) == 0 {
-		params = nil
-	} else {
-		err := json.Unmarshal(tournament.Provider.Params, &params)
-		if err != nil {
-			return fmt.Errorf("error while unmarshalling provider params for tournament %d: %w", tournament.Id, err)
-		}
+	factory, err := t.factories.ByName(tournament.Provider.ProviderName)
+	if err != nil {
+		return fmt.Errorf("error while creating stats provider for tournament %d: %w", tournament.Id, err)
 	}
-
-	statsProvider, err := providers.NewProvider(tournament.Provider.ProviderName, tournament.Provider.ExternalId, params, t.providersCfg)
+	searchFrom, options := pollSettings(factory, tournament, from, to, manual)
+	statsProvider, err := factory.StatsProvider(tournament.Provider, options)
 	if err != nil {
 		return fmt.Errorf("error while creating stats provider for tournament %d: %w", tournament.Id, err)
 	}
 
 	processor := NewTournamentProcessor(statsProvider, t.persistenceService, t.playersRepo, t.teamsRepo, t.gamesRepo, t.aggregator, tournament)
 
-	// UNIVERSAL LOOKBACK: Always look back 24 hours to catch late confirmations/transitions
-	searchFrom := from.Add(-24 * time.Hour)
 	savedGamesCount, processErr := processor.ProcessByPeriod(searchFrom, to)
 
 	// LOGGING: Record results to database
@@ -141,11 +131,11 @@ func (t TournamentsOrchestrator) processTournamentsByPeriod(activeTournaments []
 		go func(tournament tournaments.TournamentModel) {
 			defer tournamentsGroup.Done()
 
-			err := t.ProcessTournament(tournament, from, to, nil)
+			err := t.ProcessTournament(tournament, from, to, nil, true)
 			if err != nil {
 				compositelogger.Error("Error while processing tournament", map[string]interface{}{
-					"error":      err,
-					"tournament": tournament,
+					"error":        err,
+					"tournamentId": tournament.Id,
 				})
 			}
 		}(tournament)

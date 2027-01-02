@@ -1,0 +1,10 @@
+{
+  "get": "players/statistics",
+  "parameters": {"game": "391053"},
+  "errors": [],
+  "results": 2,
+  "response": [
+    {"game":{"id":391053},"team":{"id":813},"player":{"id":1,"firstname":"Player","lastname":"One"},"min":"27:35","points":80,"fgp":"50","plusMinus":"5"},
+    {"game":{"id":391053},"team":{"id":814},"player":{"id":2,"firstname":"Player","lastname":"Two"},"min":"30:10","points":75,"fgp":"50","plusMinus":"-5"}
+  ]
+}

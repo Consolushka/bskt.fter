@@ -6,6 +6,7 @@ package service
 
 import (
 	games "IMP/app/internal/core/games"
+	ports "IMP/app/internal/ports"
 	reflect "reflect"
 
 	gomock "github.com/golang/mock/gomock"
@@ -29,21 +30,22 @@ func NewMockPersistenceServiceInterface(ctrl *gomock.Controller) *MockPersistenc
 	return mock
 }
 
-// EXPECT returns an object that allows the caller to indicate expectedError use.
+// EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockPersistenceServiceInterface) EXPECT() *MockPersistenceServiceInterfaceMockRecorder {
 	return m.recorder
 }
 
 // SaveGame mocks base method.
-func (m *MockPersistenceServiceInterface) SaveGame(game games.GameStatEntity) error {
+func (m *MockPersistenceServiceInterface) SaveGame(game games.GameStatEntity, source ports.StatsSource) (bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SaveGame", game)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret := m.ctrl.Call(m, "SaveGame", game, source)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
-// SaveGame indicates an expectedError call of SaveGame.
-func (mr *MockPersistenceServiceInterfaceMockRecorder) SaveGame(game interface{}) *gomock.Call {
+// SaveGame indicates an expected call of SaveGame.
+func (mr *MockPersistenceServiceInterfaceMockRecorder) SaveGame(game, source interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveGame", reflect.TypeOf((*MockPersistenceServiceInterface)(nil).SaveGame), game)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveGame", reflect.TypeOf((*MockPersistenceServiceInterface)(nil).SaveGame), game, source)
 }

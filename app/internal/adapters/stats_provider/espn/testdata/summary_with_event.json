@@ -1,0 +1,46 @@
+{
+  "header": {
+    "id": "401909888",
+    "competitions": [
+      {
+        "id": "401909888",
+        "date": "2026-10-29T00:00Z",
+        "status": {
+          "type": {
+            "completed": true
+          }
+        },
+        "competitors": [
+          {
+            "team": {
+              "id": "16"
+            },
+            "homeAway": "home",
+            "score": "114"
+          },
+          {
+            "team": {
+              "id": "9"
+            },
+            "homeAway": "away",
+            "score": "119"
+          }
+        ]
+      }
+    ]
+  },
+  "boxscore": {
+    "players": [
+      {
+        "team": {
+          "id": "9"
+        }
+      },
+      {
+        "team": {
+          "id": "16"
+        }
+      }
+    ]
+  }
+}
