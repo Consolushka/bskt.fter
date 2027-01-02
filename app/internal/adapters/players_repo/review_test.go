@@ -65,10 +65,9 @@ func (s *reviewSuite) TestDistinct() {
 func (s *reviewSuite) TestLink() {
 	first := players.PlayerExternalIdModel{PlayerId: 1, Scope: "INFOBASKET:reg", ExternalId: "7", ConfirmedSourceBirthDate: &s.day}
 	s.Require().NoError(s.tx.Create(&first).Error)
-	s.Require().NoError(s.repo.LinkExternalId("INFOBASKET:ReG", "7", 1))
-	s.Require().NoError(s.repo.LinkExternalId("INFOBASKET:ReG", "8", 1))
+	s.Require().NoError(s.repo.LinkExternalId("INFOBASKET:reg", "7", 1))
+	s.Require().NoError(s.repo.LinkExternalId("INFOBASKET:reg", "8", 1))
 	s.Require().ErrorContains(s.repo.LinkExternalId("INFOBASKET:reg", "7", 2), "игроку 1")
-	s.Require().Error(s.repo.LinkExternalId("API_NBA", "00123", 1))
 	s.Require().ErrorIs(s.repo.LinkExternalId("ESPN_NBA", "00123", 99), players.ErrPlayerNotFound)
 	links, err := s.repo.ListLinks([]uint{1, 2})
 	s.Require().NoError(err)

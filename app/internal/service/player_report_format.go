@@ -2,7 +2,7 @@ package service
 
 import (
 	"IMP/app/internal/core/players"
-	"IMP/app/internal/service/providers"
+	"IMP/app/internal/ports"
 	"fmt"
 	"io"
 	"strconv"
@@ -12,8 +12,8 @@ import (
 )
 
 // WritePlayerPair выводит одну пару целиком, без разметки и ограничения длины Telegram.
-func WritePlayerPair(out io.Writer, pair players.Duplicate) error {
-	text := reportBlocks(pair, 0)[0] + "\n\n"
+func WritePlayerPair(sources ports.StatsSources, out io.Writer, pair players.Duplicate) error {
+	text := reportBlocks(sources, pair, 0)[0] + "\n\n"
 	if _, err := io.WriteString(out, text); err != nil {
 		return fmt.Errorf("write player pair: %w", err)
 	}
@@ -22,7 +22,7 @@ func WritePlayerPair(out io.Writer, pair players.Duplicate) error {
 
 // PlayerReportMessages готовит сообщения для логгера по результату Daily.
 // Если пары не найдены, сообщений нет. При превышении лимита достаточно числа пар.
-func PlayerReportMessages(day time.Time, count int64, pairs []players.Duplicate) []string {
+func PlayerReportMessages(sources ports.StatsSources, day time.Time, count int64, pairs []players.Duplicate) []string {
 	if count == 0 {
 		return nil
 	}
@@ -36,7 +36,7 @@ func PlayerReportMessages(day time.Time, count int64, pairs []players.Duplicate)
 		limit := 3500 - units(title) - 2*digits - len("/\n\n")
 		var blocks []string
 		for _, pair := range pairs {
-			parts := reportBlocks(pair, limit)
+			parts := reportBlocks(sources, pair, limit)
 			blocks = append(blocks, parts...)
 		}
 		messages := pack(blocks, "\n\n", limit)
@@ -55,17 +55,14 @@ var newlines = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
 // Остальные специальные символы MarkdownV2 обрабатывает сам логгер.
 var telegramEscape = strings.NewReplacer("\\", "\\\\", "(", "\\(", ")", "\\)")
 
-func sourceLink(scope, id string, telegram bool) string {
-	const unavailable = "Source link unavailable"
-	source, err := providers.NewGameStatsSource(scope)
-	if err != nil {
-		return unavailable
-	}
+const linkUnavailable = "Source link unavailable"
+
+func sourceLink(source ports.StatsSource, id string, telegram bool) string {
 	endpoint, ok := source.GameStatsEndpoint(id)
 	// В Telegram оставляем место для даты, заголовка и повторённых номеров игроков.
 	const maxLinkLength = 3200
 	if !ok || telegram && units(endpoint.URL) > maxLinkLength {
-		return unavailable
+		return linkUnavailable
 	}
 	if endpoint.RequiresKey() {
 		return "API key required\n" + endpoint.URL
@@ -73,7 +70,7 @@ func sourceLink(scope, id string, telegram bool) string {
 	return endpoint.URL
 }
 
-func reportBlocks(pair players.Duplicate, limit int) []string {
+func reportBlocks(sources ports.StatsSources, pair players.Duplicate, limit int) []string {
 	text := func(s string) string {
 		s = newlines.Replace(s)
 		if limit > 0 {
@@ -90,8 +87,12 @@ func reportBlocks(pair players.Duplicate, limit int) []string {
 		if game == nil {
 			return []string{name, "No matches found"}
 		}
+		link := linkUnavailable
+		if source, err := sources.ByScope(game.Scope); err == nil {
+			link = sourceLink(source, game.ExternalId, limit > 0)
+		}
 		return []string{name, "Team — " + text(game.Team), "Tournament — " + text(game.Tournament), "League — " + text(game.League),
-			"Last game — " + game.ScheduledAt.UTC().Format("02.01.2006") + "\n" + sourceLink(game.Scope, game.ExternalId, limit > 0)}
+			"Last game — " + game.ScheduledAt.UTC().Format("02.01.2006") + "\n" + link}
 	}
 	first, second := player(pair.First, pair.FirstGame), player(pair.Second, pair.SecondGame)
 	teams := make([]string, len(pair.CommonTeams))

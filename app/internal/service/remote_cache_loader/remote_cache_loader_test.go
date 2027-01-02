@@ -1,7 +1,6 @@
 package remote_cache_loader
 
 import (
-	"IMP/app/internal/adapters/cached_remote_resource"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +23,7 @@ func TestLoadLocalFile_DownloadAndReuseCache(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	resource := cached_remote_resource.NewMockCachedRemoteResource(ctrl)
+	resource := NewMockCachedRemoteResource(ctrl)
 	resource.EXPECT().LocalFileName().Return("resource.json").AnyTimes()
 	resource.EXPECT().GetLifeTime().Return(time.Hour).AnyTimes()
 	resource.EXPECT().Load().Return([]int{1, 2, 3}, nil).Times(1)
@@ -53,7 +52,7 @@ func TestLoadLocalFile_ReloadsWhenExpired(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	resource := cached_remote_resource.NewMockCachedRemoteResource(ctrl)
+	resource := NewMockCachedRemoteResource(ctrl)
 	resource.EXPECT().LocalFileName().Return("expired.json").AnyTimes()
 	resource.EXPECT().GetLifeTime().Return(-time.Second).AnyTimes()
 	resource.EXPECT().Load().Return(map[string]int{"v": 1}, nil).Times(2)
@@ -75,7 +74,7 @@ func TestLoadLocalFile_ReturnsErrorWhenRemoteLoadFails(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	resource := cached_remote_resource.NewMockCachedRemoteResource(ctrl)
+	resource := NewMockCachedRemoteResource(ctrl)
 	resource.EXPECT().LocalFileName().Return("failed.json").AnyTimes()
 	resource.EXPECT().GetLifeTime().Return(time.Hour).AnyTimes()
 	resource.EXPECT().Load().Return(nil, errors.New("remote error")).Times(1)
@@ -111,7 +110,7 @@ func TestSaveToLocalCacheStorage_ReturnsMarshalError(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	resource := cached_remote_resource.NewMockCachedRemoteResource(ctrl)
+	resource := NewMockCachedRemoteResource(ctrl)
 	resource.EXPECT().LocalFileName().Return("marshal.json").AnyTimes()
 	resource.EXPECT().Load().Return(make(chan int), nil).Times(1)
 
@@ -133,7 +132,7 @@ func TestSaveToLocalCacheStorage_ReturnsMkdirAllError(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	resource := cached_remote_resource.NewMockCachedRemoteResource(ctrl)
+	resource := NewMockCachedRemoteResource(ctrl)
 
 	err := saveToLocalCacheStorage(resource)
 	if err == nil {
@@ -198,7 +197,7 @@ func TestLoadLocalFileProtectsCacheData(t *testing.T) {
 			recorder := &cacheLogRecorder{}
 			compositelogger.Init(recorder)
 			t.Cleanup(func() { compositelogger.Init() })
-			resource := cached_remote_resource.NewMockCachedRemoteResource(gomock.NewController(t))
+			resource := NewMockCachedRemoteResource(gomock.NewController(t))
 			resource.EXPECT().LocalFileName().Return(file).AnyTimes()
 			resource.EXPECT().Load().Return(tc.data, tc.loadErr).Times(2)
 			resource.EXPECT().GetLifeTime().Return(-time.Hour)

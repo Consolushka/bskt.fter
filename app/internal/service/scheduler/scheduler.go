@@ -1,14 +1,15 @@
 package scheduler
 
 import (
+	"IMP/app/internal/adapters/aggregator"
 	"IMP/app/internal/adapters/game_transaction"
 	"IMP/app/internal/adapters/games_repo"
 	"IMP/app/internal/adapters/players_repo"
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/adapters/teams_repo"
 	"IMP/app/internal/adapters/tournament_poll_logs_repo"
 	"IMP/app/internal/adapters/tournaments_repo"
 	"IMP/app/internal/core/tournaments"
-	"IMP/app/internal/infra/aggregator"
 	"IMP/app/internal/infra/config"
 	"IMP/app/internal/ports"
 	"IMP/app/internal/service"
@@ -43,6 +44,7 @@ func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 	playersRepo := players_repo.NewGormRepo(db)
 	pollLogRepo := tournament_poll_logs_repo.NewGormRepo(db)
 
+	registry := stats_provider.NewRegistry(cfg.Providers)
 	persistenceService := service.NewPersistenceService(game_transaction.NewGorm(db))
 	orchestrator := service.NewTournamentsOrchestrator(
 		persistenceService,
@@ -52,13 +54,14 @@ func NewScheduler(db *gorm.DB, cfg *config.Config) *Scheduler {
 		gamesRepo,
 		pollLogRepo,
 		aggregator.NewApiClient(cfg.Aggregator.Host, cfg.Aggregator.Token),
-		cfg.Providers,
+		registry,
 	)
 
 	return &Scheduler{
 		report: playerReportWorker{
-			read: service.NewPlayerReport(playersRepo).Daily,
-			warn: composite_logger.Warn,
+			sources: registry,
+			read:    service.NewPlayerReport(playersRepo).Daily,
+			warn:    composite_logger.Warn,
 		},
 		pollInterval:    time.Duration(cfg.Scheduler.PollInterval) * time.Minute,
 		staggerInterval: time.Duration(cfg.Scheduler.StaggerInterval) * time.Minute,

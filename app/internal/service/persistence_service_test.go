@@ -33,7 +33,7 @@ func TestSaveGameInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := saveInput()
 			change(&g)
-			created, err := service.SaveGame(g, "API_NBA")
+			created, err := service.SaveGame(g, testSource(t, "API_NBA"))
 			require.Error(t, err)
 			require.False(t, created)
 		})
@@ -75,7 +75,7 @@ func TestSaveGameRollback(t *testing.T) {
 					m.players.EXPECT().CreateStat(players.GameTeamPlayerStatModel{GameId: 7, TeamId: 2, PlayerId: 8}),
 					m.players.EXPECT().CreateStat(players.GameTeamPlayerStatModel{GameId: 7, TeamId: 1, PlayerId: 9}).Return(statErr))
 			}
-			created, err := m.service.SaveGame(g, "API_NBA")
+			created, err := m.service.SaveGame(g, testSource(t, "API_NBA"))
 			require.Equal(t, stage == "success", created)
 			require.Equal(t, stage != "success" && stage != "repeat", err != nil)
 			require.Equal(t, saveInput(), g)
@@ -102,7 +102,7 @@ func TestSaveGameRace(t *testing.T) {
 				m.players.EXPECT().CreateStat(players.GameTeamPlayerStatModel{GameId: 12, TeamId: 2, PlayerId: 32}),
 				m.players.EXPECT().CreateStat(players.GameTeamPlayerStatModel{GameId: 12, TeamId: 1, PlayerId: 31}))
 		}
-		created, err := m.service.SaveGame(g, "API_NBA")
+		created, err := m.service.SaveGame(g, testSource(t, "API_NBA"))
 		require.Equal(t, !again, created)
 		require.Equal(t, again, errors.Is(err, errPlayerRace))
 		require.Equal(t, saveInput(), g)
@@ -118,7 +118,7 @@ func TestSaveGameConcurrentInsert(t *testing.T) {
 	m.games.EXPECT().CreateIfAbsent(g.GameModel).Return(games.GameModel{}, false, nil)
 	m.games.EXPECT().GetIdentity(g.GameModel).Return(games.GameIdentity{HomeTeamId: 1, AwayTeamId: 2, Scope: "API_NBA", ExternalId: "4"}, nil)
 
-	created, err := m.service.SaveGame(g, "API_NBA")
+	created, err := m.service.SaveGame(g, testSource(t, "API_NBA"))
 	require.NoError(t, err)
 	require.False(t, created)
 }

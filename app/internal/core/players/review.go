@@ -147,10 +147,9 @@ func (p MergePlan) checkRestrictions() error {
 func (p MergePlan) checkConfirmations(confirmations []SourceDateConfirmation) error {
 	confirmed := make(map[SourceDateConfirmation]bool)
 	for _, c := range confirmations {
-		scope, err := LinkScope(c.Scope, c.ExternalId)
-		c.Scope, c.Date = scope, CalendarDay(c.Date)
-		if err != nil || confirmed[c] {
-			return ReviewError("повторное или неверное подтверждение даты рождения")
+		c.Date = CalendarDay(c.Date)
+		if confirmed[c] {
+			return ReviewError("повторное подтверждение даты рождения")
 		}
 		confirmed[c] = true
 	}

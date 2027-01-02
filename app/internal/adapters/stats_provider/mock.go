@@ -7,11 +7,209 @@ package stats_provider
 import (
 	games "IMP/app/internal/core/games"
 	players "IMP/app/internal/core/players"
+	tournaments "IMP/app/internal/core/tournaments"
+	ports "IMP/app/internal/ports"
+	http "IMP/app/pkg/http"
 	reflect "reflect"
 	time "time"
 
 	gomock "github.com/golang/mock/gomock"
 )
+
+// MockStatsSource is a mock of StatsSource interface.
+type MockStatsSource struct {
+	ctrl     *gomock.Controller
+	recorder *MockStatsSourceMockRecorder
+}
+
+// MockStatsSourceMockRecorder is the mock recorder for MockStatsSource.
+type MockStatsSourceMockRecorder struct {
+	mock *MockStatsSource
+}
+
+// NewMockStatsSource creates a new mock instance.
+func NewMockStatsSource(ctrl *gomock.Controller) *MockStatsSource {
+	mock := &MockStatsSource{ctrl: ctrl}
+	mock.recorder = &MockStatsSourceMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockStatsSource) EXPECT() *MockStatsSourceMockRecorder {
+	return m.recorder
+}
+
+// CheckID mocks base method.
+func (m *MockStatsSource) CheckID(id string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckID", id)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CheckID indicates an expected call of CheckID.
+func (mr *MockStatsSourceMockRecorder) CheckID(id interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckID", reflect.TypeOf((*MockStatsSource)(nil).CheckID), id)
+}
+
+// GameStatsEndpoint mocks base method.
+func (m *MockStatsSource) GameStatsEndpoint(externalID string) (http.Endpoint, bool) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GameStatsEndpoint", externalID)
+	ret0, _ := ret[0].(http.Endpoint)
+	ret1, _ := ret[1].(bool)
+	return ret0, ret1
+}
+
+// GameStatsEndpoint indicates an expected call of GameStatsEndpoint.
+func (mr *MockStatsSourceMockRecorder) GameStatsEndpoint(externalID interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GameStatsEndpoint", reflect.TypeOf((*MockStatsSource)(nil).GameStatsEndpoint), externalID)
+}
+
+// Scope mocks base method.
+func (m *MockStatsSource) Scope() string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scope")
+	ret0, _ := ret[0].(string)
+	return ret0
+}
+
+// Scope indicates an expected call of Scope.
+func (mr *MockStatsSourceMockRecorder) Scope() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scope", reflect.TypeOf((*MockStatsSource)(nil).Scope))
+}
+
+// MockStatsSources is a mock of StatsSources interface.
+type MockStatsSources struct {
+	ctrl     *gomock.Controller
+	recorder *MockStatsSourcesMockRecorder
+}
+
+// MockStatsSourcesMockRecorder is the mock recorder for MockStatsSources.
+type MockStatsSourcesMockRecorder struct {
+	mock *MockStatsSources
+}
+
+// NewMockStatsSources creates a new mock instance.
+func NewMockStatsSources(ctrl *gomock.Controller) *MockStatsSources {
+	mock := &MockStatsSources{ctrl: ctrl}
+	mock.recorder = &MockStatsSourcesMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockStatsSources) EXPECT() *MockStatsSourcesMockRecorder {
+	return m.recorder
+}
+
+// ByScope mocks base method.
+func (m *MockStatsSources) ByScope(scope string) (ports.StatsSource, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ByScope", scope)
+	ret0, _ := ret[0].(ports.StatsSource)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ByScope indicates an expected call of ByScope.
+func (mr *MockStatsSourcesMockRecorder) ByScope(scope interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ByScope", reflect.TypeOf((*MockStatsSources)(nil).ByScope), scope)
+}
+
+// MockStatsFactory is a mock of StatsFactory interface.
+type MockStatsFactory struct {
+	ctrl     *gomock.Controller
+	recorder *MockStatsFactoryMockRecorder
+}
+
+// MockStatsFactoryMockRecorder is the mock recorder for MockStatsFactory.
+type MockStatsFactoryMockRecorder struct {
+	mock *MockStatsFactory
+}
+
+// NewMockStatsFactory creates a new mock instance.
+func NewMockStatsFactory(ctrl *gomock.Controller) *MockStatsFactory {
+	mock := &MockStatsFactory{ctrl: ctrl}
+	mock.recorder = &MockStatsFactoryMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockStatsFactory) EXPECT() *MockStatsFactoryMockRecorder {
+	return m.recorder
+}
+
+// SearchFrom mocks base method.
+func (m *MockStatsFactory) SearchFrom(from time.Time, manual bool) time.Time {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SearchFrom", from, manual)
+	ret0, _ := ret[0].(time.Time)
+	return ret0
+}
+
+// SearchFrom indicates an expected call of SearchFrom.
+func (mr *MockStatsFactoryMockRecorder) SearchFrom(from, manual interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchFrom", reflect.TypeOf((*MockStatsFactory)(nil).SearchFrom), from, manual)
+}
+
+// StatsProvider mocks base method.
+func (m *MockStatsFactory) StatsProvider(settings tournaments.TournamentProvider, options ports.PollOptions) (ports.StatsProvider, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StatsProvider", settings, options)
+	ret0, _ := ret[0].(ports.StatsProvider)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// StatsProvider indicates an expected call of StatsProvider.
+func (mr *MockStatsFactoryMockRecorder) StatsProvider(settings, options interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StatsProvider", reflect.TypeOf((*MockStatsFactory)(nil).StatsProvider), settings, options)
+}
+
+// MockStatsFactories is a mock of StatsFactories interface.
+type MockStatsFactories struct {
+	ctrl     *gomock.Controller
+	recorder *MockStatsFactoriesMockRecorder
+}
+
+// MockStatsFactoriesMockRecorder is the mock recorder for MockStatsFactories.
+type MockStatsFactoriesMockRecorder struct {
+	mock *MockStatsFactories
+}
+
+// NewMockStatsFactories creates a new mock instance.
+func NewMockStatsFactories(ctrl *gomock.Controller) *MockStatsFactories {
+	mock := &MockStatsFactories{ctrl: ctrl}
+	mock.recorder = &MockStatsFactoriesMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockStatsFactories) EXPECT() *MockStatsFactoriesMockRecorder {
+	return m.recorder
+}
+
+// ByName mocks base method.
+func (m *MockStatsFactories) ByName(name string) (ports.StatsFactory, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ByName", name)
+	ret0, _ := ret[0].(ports.StatsFactory)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ByName indicates an expected call of ByName.
+func (mr *MockStatsFactoriesMockRecorder) ByName(name interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ByName", reflect.TypeOf((*MockStatsFactories)(nil).ByName), name)
+}
 
 // MockStatsProvider is a mock of StatsProvider interface.
 type MockStatsProvider struct {
@@ -79,4 +277,46 @@ func (m *MockStatsProvider) GetPlayerBio(id string) (players.PlayerBioEntity, er
 func (mr *MockStatsProviderMockRecorder) GetPlayerBio(id interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPlayerBio", reflect.TypeOf((*MockStatsProvider)(nil).GetPlayerBio), id)
+}
+
+// NeedsBio mocks base method.
+func (m *MockStatsProvider) NeedsBio(player players.PlayerModel) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NeedsBio", player)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// NeedsBio indicates an expected call of NeedsBio.
+func (mr *MockStatsProviderMockRecorder) NeedsBio(player interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NeedsBio", reflect.TypeOf((*MockStatsProvider)(nil).NeedsBio), player)
+}
+
+// RegulationMinutes mocks base method.
+func (m *MockStatsProvider) RegulationMinutes() int {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RegulationMinutes")
+	ret0, _ := ret[0].(int)
+	return ret0
+}
+
+// RegulationMinutes indicates an expected call of RegulationMinutes.
+func (mr *MockStatsProviderMockRecorder) RegulationMinutes() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RegulationMinutes", reflect.TypeOf((*MockStatsProvider)(nil).RegulationMinutes))
+}
+
+// Source mocks base method.
+func (m *MockStatsProvider) Source() ports.StatsSource {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Source")
+	ret0, _ := ret[0].(ports.StatsSource)
+	return ret0
+}
+
+// Source indicates an expected call of Source.
+func (mr *MockStatsProviderMockRecorder) Source() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Source", reflect.TypeOf((*MockStatsProvider)(nil).Source))
 }

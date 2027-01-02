@@ -69,7 +69,7 @@ func TestPlayerResolution(t *testing.T) {
 				m.players.EXPECT().CreateStat(players.GameTeamPlayerStatModel{GameId: 7, TeamId: 1, PlayerId: 42})
 				m.players.EXPECT().CreateStat(players.GameTeamPlayerStatModel{GameId: 7, TeamId: 2, PlayerId: 77})
 			}
-			created, err := m.service.SaveGame(g, "API_NBA")
+			created, err := m.service.SaveGame(g, testSource(t, "API_NBA"))
 			if tc.conflict {
 				var conflict *AmbiguousPlayerError
 				require.ErrorAs(t, err, &conflict)
@@ -90,7 +90,7 @@ func TestFindPlayerFailure(t *testing.T) {
 	failure := errors.New("read error")
 	repo.EXPECT().ListByExternalIds("API_NBA", []string{"2", "1"})
 	repo.EXPECT().ListByNameAndDay("Zed", time.Time{}).Return(nil, failure)
-	_, _, err := findPlayers(repo, saveInput(), 7, "API_NBA", []string{"2", "1"})
+	_, _, err := findPlayers(repo, saveInput(), 7, testSource(t, "API_NBA"), []string{"2", "1"})
 	require.ErrorIs(t, err, failure)
 }
 
@@ -99,10 +99,10 @@ func TestPlayerInsertOrder(t *testing.T) {
 	g := saveInput()
 	for range 2 {
 		repo := players_repo.NewMockPlayersRepo(gomock.NewController(t))
-		ids, err := rosterIDs(g, "API_NBA")
+		ids, err := rosterIDs(g, testSource(t, "API_NBA"))
 		require.NoError(t, err)
 		expectNewPlayers(repo, g, false)
-		require.ErrorIs(t, savePlayers(repo, g, 7, "API_NBA", ids), errPlayerRace)
+		require.ErrorIs(t, savePlayers(repo, g, 7, testSource(t, "API_NBA"), ids), errPlayerRace)
 		g.HomeTeamStat, g.AwayTeamStat = g.AwayTeamStat, g.HomeTeamStat
 	}
 }
@@ -115,7 +115,7 @@ func TestNewNamesakes(t *testing.T) {
 	m.expectInsert(g, 7, 1)
 	m.players.EXPECT().ListByExternalIds("API_NBA", []string{"2", "1"})
 	m.players.EXPECT().ListByNameAndDay("Zed", time.Time{}).Times(2)
-	_, err := m.service.SaveGame(g, "API_NBA")
+	_, err := m.service.SaveGame(g, testSource(t, "API_NBA"))
 	var conflict *AmbiguousPlayerError
 	require.ErrorAs(t, err, &conflict)
 	require.Empty(t, conflict.PlayerIDs)

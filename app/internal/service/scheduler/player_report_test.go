@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/adapters/tournaments_repo"
 	"IMP/app/internal/core/players"
 	"context"
@@ -27,6 +28,7 @@ func TestDailyReport(t *testing.T) {
 		messages := make(chan string, 5)
 		s := Scheduler{refreshInterval: 24 * time.Hour, tournamentsRepo: repo}
 		s.report = playerReportWorker{
+			sources: stats_provider.NewSources(),
 			read: func(context.Context) (int64, []players.Duplicate, error) {
 				switch checks.Add(1) {
 				case 1:
@@ -62,7 +64,7 @@ func TestDailyReport(t *testing.T) {
 	})
 }
 
-// TestReportDelivery проверяет порядок, ожидание только между частями и прерывание ожидания.
+// TestReportDelivery проверяет ссылку на матч, порядок, ожидание только между частями и прерывание ожидания.
 func TestReportDelivery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -73,11 +75,13 @@ func TestReportDelivery(t *testing.T) {
 			pairs[i].Second.Id = 99
 			pairs[i].ByName = true
 		}
+		pairs[0].FirstGame = &players.LastGame{Scope: "ESPN_NBA", ExternalId: "00123", ScheduledAt: time.Now()}
 		start := time.Now()
 		sent := make(chan string, len(pairs))
 		finished := make(chan struct{})
 		worker := playerReportWorker{
-			read: func(context.Context) (int64, []players.Duplicate, error) { return 50, pairs, nil },
+			sources: stats_provider.NewSources(),
+			read:    func(context.Context) (int64, []players.Duplicate, error) { return 50, pairs, nil },
 			warn: func(message string, fields map[string]any) {
 				sent <- message
 				assert.Equal(t, map[string]any{"pairs": int64(50)}, fields)
@@ -89,7 +93,9 @@ func TestReportDelivery(t *testing.T) {
 		}()
 		synctest.Wait()
 		require.Len(t, sent, 1)
-		require.Contains(t, <-sent, " · 1/")
+		first := <-sent
+		require.Contains(t, first, " · 1/")
+		require.Contains(t, first, "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=00123")
 		time.Sleep(4*time.Second - time.Millisecond)
 		synctest.Wait()
 		require.Empty(t, sent)

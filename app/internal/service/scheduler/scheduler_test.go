@@ -5,6 +5,7 @@ import (
 	"IMP/app/internal/adapters/tournaments_repo"
 	"IMP/app/internal/core/tournament_poll_logs"
 	"IMP/app/internal/core/tournaments"
+	"IMP/app/internal/infra/config"
 	"errors"
 	"testing"
 	"time"
@@ -37,6 +38,15 @@ func TestNextPollAt(t *testing.T) {
 	t.Run("ended tournament gets no next poll time", func(t *testing.T) {
 		assert.Nil(t, nextPollAt(tournaments.TournamentModel{EndAt: &past}, now, interval))
 	})
+}
+
+// TestNewSchedulerReportSources проверяет, что отчёт об игроках получает правила источников при сборке планировщика.
+func TestNewSchedulerReportSources(t *testing.T) {
+	sources := NewScheduler(nil, &config.Config{}).report.sources
+	require.NotNil(t, sources)
+	source, err := sources.ByScope("ESPN_NBA")
+	require.NoError(t, err)
+	assert.Equal(t, "ESPN_NBA", source.Scope())
 }
 
 // TestProcessTournamentReload проверяет, что после сбоя опрос возобновляется с прежней границы и свежим регламентом.

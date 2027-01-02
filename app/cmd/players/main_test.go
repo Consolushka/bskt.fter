@@ -2,6 +2,7 @@ package main
 
 import (
 	"IMP/app/internal/adapters/players_repo"
+	"IMP/app/internal/adapters/stats_provider"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/ports"
 	"bytes"
@@ -32,9 +33,10 @@ func TestInvalidArguments(t *testing.T) {
 		"link --player 1 --scope API_NBA --external-id 00123", "link --scope ESPN_NBA --external-id 1",
 		"link --player 1 --scope INFOBASKET:reg.test --external-id 1", "link --scope API_NBA --player 3 --external-id 0",
 		"link --scope API_NBA --player 3 --external-id=3 extra", "link --player 1 --scope ESPN_NBA --external-id=",
+		"link --player 1 --scope UNKNOWN --external-id 1", "link --player 1 --scope API_NBA:reg --external-id 1", merge + "UNKNOWN/1=2000-01-01",
 	} {
 		var out, stderr bytes.Buffer
-		code := run(strings.Fields(raw), &out, &stderr, func() (repository, error) {
+		code := run(strings.Fields(raw), &out, &stderr, stats_provider.NewSources(), func() (repository, error) {
 			t.Fatalf("unexpected connection for %q", raw)
 			return nil, errors.New("unexpected connection")
 		})
@@ -54,7 +56,7 @@ func TestFailures(t *testing.T) {
 		func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil },
 	} {
 		var out, stderr bytes.Buffer
-		code := run(strings.Fields("merge --from 1 --keep 2"), &out, &stderr, open)
+		code := run(strings.Fields("merge --from 1 --keep 2"), &out, &stderr, stats_provider.NewSources(), open)
 		assert.Equal(t, 1, code)
 		assert.Empty(t, out.String())
 		assert.NotEmpty(t, stderr.String())
@@ -79,7 +81,7 @@ func TestCommands(t *testing.T) {
 		"merge --keep 42 --from 17 --apply --confirm-source-date ESPN_NBA/00123=2000-01-02 --confirm-source-date INFOBASKET:Reg/123=2000-01-02",
 	} {
 		var out, stderr bytes.Buffer
-		code := run(strings.Fields(raw), &out, &stderr, func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil })
+		code := run(strings.Fields(raw), &out, &stderr, stats_provider.NewSources(), func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil })
 		require.Equal(t, 0, code, raw)
 		assert.Empty(t, stderr.String())
 		if strings.HasPrefix(raw, "merge") {
@@ -88,7 +90,7 @@ func TestCommands(t *testing.T) {
 		}
 	}
 	var out, stderr bytes.Buffer
-	code := run(strings.Fields("merge --keep 42 --from 17 --apply"), &out, &stderr, func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil })
+	code := run(strings.Fields("merge --keep 42 --from 17 --apply"), &out, &stderr, stats_provider.NewSources(), func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil })
 	assert.Equal(t, 1, code)
 	assert.Empty(t, out.String())
 	assert.Contains(t, stderr.String(), players.ErrPlayerNotFound.Error())
@@ -114,7 +116,7 @@ func TestPreview(t *testing.T) {
 		{"неизвестна", "направление", "уточните дату у --keep"},
 	} {
 		var out, stderr bytes.Buffer
-		code := run(strings.Fields("merge --keep 42 --from 17"), &out, &stderr, func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil })
+		code := run(strings.Fields("merge --keep 42 --from 17"), &out, &stderr, stats_provider.NewSources(), func() (repository, error) { return testRepo{PlayerReviewRepo: repo}, nil })
 		require.Equal(t, 0, code)
 		assert.Empty(t, stderr.String())
 		for _, text := range expected {
@@ -146,7 +148,7 @@ func TestReport(t *testing.T) {
 	reader.EXPECT().ListLastGames(gomock.Any()).Return(map[uint]players.LastGame{1: {Scope: "API_NBA", ExternalId: "123"}}, nil).Times(2)
 	var out, stderr bytes.Buffer
 	args := []string{"report", "--stdout"}
-	require.Equal(t, 0, run(args, &out, &stderr, open))
+	require.Equal(t, 0, run(args, &out, &stderr, stats_provider.NewSources(), open))
 	require.Empty(t, stderr.String())
 	require.Equal(t, 6, strings.Count(out.String(), "API key required\nhttps://v2.nba.api-sports.io/players/statistics?game=123"))
 	var names []string
@@ -168,7 +170,7 @@ func TestReport(t *testing.T) {
 	require.NotContains(t, out.String(), "Possible duplicate players")
 	r, w := io.Pipe()
 	require.NoError(t, r.Close())
-	require.Equal(t, 1, run(args, w, &stderr, open))
+	require.Equal(t, 1, run(args, w, &stderr, stats_provider.NewSources(), open))
 	require.NoError(t, w.Close())
 	require.NotEmpty(t, stderr.String())
 }

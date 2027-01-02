@@ -16,7 +16,6 @@ import (
 	"IMP/app/internal/infra/config"
 	"IMP/app/internal/ports"
 	"IMP/app/internal/service"
-	"IMP/app/internal/service/providers"
 	"cmp"
 	"context"
 	"fmt"
@@ -168,7 +167,20 @@ func match(day int) games.GameStatEntity {
 }
 
 func (f *postgresImport) process(game games.GameStatEntity, want int) func() error {
+	// Правила берём у провайдера из настроек турнира: сценарии меняют его имя.
+	limits := config.ProvidersConfig{ApiNbaRateLimit: 1, ApiBasketballRateLimit: 1}
+	factory, err := stats_provider.NewRegistry(limits).ByName(f.tournament.Provider.ProviderName)
+	if err != nil {
+		f.ctrl.T.Fatalf("find provider: %v", err)
+	}
+	rules, err := factory.StatsProvider(f.tournament.Provider, ports.PollOptions{})
+	if err != nil {
+		f.ctrl.T.Fatalf("create provider: %v", err)
+	}
 	provider := stats_provider.NewMockStatsProvider(f.ctrl)
+	provider.EXPECT().Source().Return(rules.Source()).AnyTimes()
+	provider.EXPECT().RegulationMinutes().DoAndReturn(rules.RegulationMinutes).AnyTimes()
+	provider.EXPECT().NeedsBio(gomock.Any()).DoAndReturn(rules.NeedsBio).AnyTimes()
 	provider.EXPECT().GetGamesStatsByPeriod(gomock.Any(), gomock.Any()).Return([]games.GameStatEntity{game}, nil)
 	provider.EXPECT().EnrichGameStats(gomock.Any()).DoAndReturn(func(g games.GameStatEntity) (games.GameStatEntity, error) {
 		return g, nil
@@ -248,7 +260,7 @@ func testDefaultOvertimeCLI(t *testing.T) {
 
 	// Передаём только настройки тестовой схемы. Временный каталог исключает загрузку настроек проекта.
 	cmd := exec.CommandContext(t.Context(), binary, "-name", "CLI default", "-league-name", "CLI",
-		"-league-alias", "cli", "-provider", providers.EspnNba, "-start", "2026-01-01", "-end", "2026-01-31")
+		"-league-alias", "cli", "-provider", "ESPN_NBA", "-start", "2026-01-01", "-end", "2026-01-31")
 	cmd.Dir = dir
 	var user string
 	require.NoError(t, db.Raw("SELECT current_user").Scan(&user).Error)
@@ -361,7 +373,7 @@ func testImportRollback(t *testing.T) {
 }
 
 func testManualLinks(t *testing.T) {
-	for scope, id := range map[string]string{providers.ApiNba: "123", providers.EspnNba: "00123"} {
+	for scope, id := range map[string]string{"API_NBA": "123", "ESPN_NBA": "00123"} {
 		t.Run(scope, func(t *testing.T) {
 			f := newPostgresImport(t, 1)
 			f.tournament.Provider.ProviderName = scope
@@ -495,11 +507,11 @@ func testReportSnapshot(t *testing.T) {
 
 func testCalendarFailure(t *testing.T) {
 	f := newPostgresImport(t, 0)
-	f.tournament.Provider.ProviderName = providers.EspnNba
+	f.tournament.Provider.ProviderName = "ESPN_NBA"
 	logs := tournament_poll_logs_repo.NewGormRepo(f.db)
 	orchestrator := service.NewTournamentsOrchestrator(service.NewPersistenceService(game_transaction.NewGorm(f.db)),
 		tournaments_repo.NewGormRepo(f.db), f.repo, teams_repo.NewGormRepo(f.db), games_repo.NewGormRepo(f.db),
-		logs, f.webhook, config.ProvidersConfig{})
+		logs, f.webhook, stats_provider.NewRegistry(config.ProvidersConfig{}))
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
 	http.DefaultTransport = calendarResponse(`{"events":[]}`)

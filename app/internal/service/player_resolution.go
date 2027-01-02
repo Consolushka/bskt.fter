@@ -1,7 +1,6 @@
 package service
 
 import (
-	"IMP/app/internal/core/externalid"
 	"IMP/app/internal/core/games"
 	"IMP/app/internal/core/players"
 	"IMP/app/internal/core/teams"
@@ -46,16 +45,16 @@ type participant struct {
 	linked   bool
 }
 
-func savePlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint, scope string, ids []string) error {
-	rows, existing, err := findPlayers(repo, game, gameID, scope, ids)
+func savePlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint, source ports.StatsSource, ids []string) error {
+	rows, existing, err := findPlayers(repo, game, gameID, source, ids)
 	if err != nil {
 		return err
 	}
-	links, err := lockPlayers(repo, existing, scope)
+	links, err := lockPlayers(repo, existing, source.Scope())
 	if err != nil {
 		return err
 	}
-	pending, err := planPlayers(rows, links, scope)
+	pending, err := planPlayers(rows, links, source.Scope())
 	if err != nil {
 		return err
 	}
@@ -63,7 +62,7 @@ func savePlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint,
 	if err := createPendingPlayers(repo, pending); err != nil {
 		return err
 	}
-	if err := linkPlayers(repo, rows, scope); err != nil {
+	if err := linkPlayers(repo, rows, source.Scope()); err != nil {
 		return err
 	}
 	for _, row := range rows {
@@ -113,11 +112,11 @@ func linkPlayers(repo ports.PlayersRepo, rows []participant, scope string) error
 	return nil
 }
 
-func findPlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint, scope string, ids []string) ([]participant, map[uint]*players.PlayerModel, error) {
+func findPlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint, source ports.StatsSource, ids []string) ([]participant, map[uint]*players.PlayerModel, error) {
 	var linked map[string]players.PlayerModel
 	if len(ids) > 0 {
 		var err error
-		linked, err = repo.ListByExternalIds(scope, ids)
+		linked, err = repo.ListByExternalIds(source.Scope(), ids)
 		if err != nil {
 			return nil, nil, fmt.Errorf("read player links: %w", err)
 		}
@@ -131,14 +130,14 @@ func findPlayers(repo ports.PlayersRepo, game games.GameStatEntity, gameID uint,
 				stat: input.GameTeamPlayerStatModel,
 			}
 			row.stat.GameId, row.stat.TeamId = gameID, side.TeamModel.Id
-			if present, _ := externalid.Validate(scope, input.PlayerExternalId); present {
+			if present, _ := source.CheckID(input.PlayerExternalId); present {
 				row.external = input.PlayerExternalId
 			}
 			match, ok := linked[row.external]
 			row.linked = ok
 			if !ok {
 				var err error
-				match, err = findByNameAndDay(repo, scope, row)
+				match, err = findByNameAndDay(repo, source.Scope(), row)
 				if err != nil {
 					return nil, nil, err
 				}

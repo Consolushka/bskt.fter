@@ -3,6 +3,7 @@ package ports
 import "IMP/app/internal/core/players"
 
 // PlayerReviewRepo хранит решения оператора по существующим игрокам.
+// Источник и внешний номер в LinkExternalId и Merge должны быть уже проверены вызывающим.
 type PlayerReviewRepo interface {
 	// SetDistinct ставит или снимает отметку о разных людях. Порядок ID не важен.
 	SetDistinct(first, second uint, distinct bool) error

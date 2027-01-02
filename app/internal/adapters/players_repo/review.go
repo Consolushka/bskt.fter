@@ -34,12 +34,8 @@ func (g Gorm) SetDistinct(first, second uint, distinct bool) error {
 	return nil
 }
 
-// LinkExternalId добавляет проверенный номер, сохраняя прежнего владельца и его исключение по дате.
+// LinkExternalId записывает источник и номер без изменений и проверки, сохраняя прежнего владельца и его исключение по дате.
 func (g Gorm) LinkExternalId(scope, externalId string, playerId uint) error {
-	scope, err := players.LinkScope(scope, externalId)
-	if err != nil {
-		return fmt.Errorf("invalid scope: %w", err)
-	}
 	txErr := g.db.Transaction(func(tx *gorm.DB) error {
 		if err := lockPlayers(tx, []uint{playerId}); err != nil {
 			return err
